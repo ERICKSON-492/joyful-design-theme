@@ -329,7 +329,7 @@ async function handle(req, res, url) {
       if (!object.Body) return json(res, 404, { error: 'Object not found.' })
       const headers = {
         'content-type': object.ContentType || 'application/octet-stream',
-        'cache-control': 'public, max-age=3600, stale-while-revalidate=86400',
+        'cache-control': 'public, max-age=31536000, immutable',
         'x-content-type-options': 'nosniff',
       }
       if (object.ContentLength != null) headers['content-length'] = String(object.ContentLength)
