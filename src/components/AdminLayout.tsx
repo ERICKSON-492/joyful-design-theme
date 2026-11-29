@@ -13,6 +13,7 @@ const navItems = [
   { label: 'Analytics', href: '/admin/analytics', icon: BarChart3 },
   { label: 'Products', href: '/admin/products', icon: Package },
   { label: 'Inventory', href: '/admin/inventory', icon: Boxes },
+  { label: 'Books', href: '/books/', icon: BookOpen },
   { label: 'Customers', href: '/admin/customers', icon: Users },
   { label: 'Logins', href: '/admin/logins', icon: KeyRound },
   { label: 'Coupons', href: '/admin/coupons', icon: Tag },
