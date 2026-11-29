@@ -172,11 +172,15 @@ async function handle(req, res, url) {
     const b = await body(req); const token = String(b.token || '').trim();
     if (token.length < 20 || token.length > 4096) return json(res, 400, { error: 'Invalid Firebase browser token' })
     const user = await neonUser(req)
+    const supabaseUser = user ? null : await authUser(req)
+    const linkedUser = user || (supabaseUser
+      ? (await pool.query('SELECT id FROM public.auth_users WHERE id=$1::uuid OR lower(email)=lower($2) LIMIT 1', [supabaseUser.id, supabaseUser.email || ''])).rows[0]
+      : null)
     await pool.query(
       `INSERT INTO public.fcm_tokens (token,user_id,user_agent,enabled,last_seen_at)
        VALUES ($1,$2,$3,true,now())
        ON CONFLICT (token) DO UPDATE SET user_id=COALESCE(EXCLUDED.user_id,fcm_tokens.user_id), user_agent=EXCLUDED.user_agent, enabled=true, last_seen_at=now()`,
-      [token, user?.id || null, String(req.headers['user-agent'] || '').slice(0, 400) || null],
+      [token, linkedUser?.id || null, String(req.headers['user-agent'] || '').slice(0, 400) || null],
     )
     return json(res, 204)
   }

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/dbClient'
 import { invokeFunction } from '@/lib/functions'
 import { apiUrl } from '@/lib/apiBase'
 import { Mail, Send, CheckCircle2, XCircle, Loader2, Eye, RefreshCw, Users, Bell, type LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
+import { supabase as authSupabase } from '@/integrations/supabase/client'
 
 interface LogRow {
   id: string
@@ -32,36 +33,40 @@ export default function AdminNewsletter() {
   const [lastResult, setLastResult] = useState<RunResult | null>(null)
   const [filter, setFilter] = useState<'all' | 'newsletter-digest'>('all')
   const [pushRunning, setPushRunning] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true)
-    const baseQuery = filter === 'all'
-      ? supabase.from('email_send_log').select('*').order('created_at', { ascending: false }).limit(100)
-      : supabase.from('email_send_log').select('*').eq('template_name', filter).order('created_at', { ascending: false }).limit(100)
+    setLoadError(null)
+    try {
+      const baseQuery = filter === 'all'
+        ? supabase.from('email_send_log').select('*').order('created_at', { ascending: false }).limit(100)
+        : supabase.from('email_send_log').select('*').eq('template_name', filter).order('created_at', { ascending: false }).limit(100)
 
-    const [{ data: rows }, sentRes, failedRes, pendingRes, subsRes] = await Promise.all([
-      baseQuery,
-      supabase.from('email_send_log').select('id', { count: 'exact', head: true }).eq('status', 'sent'),
-      supabase.from('email_send_log').select('id', { count: 'exact', head: true }).in('status', ['failed', 'error', 'bounced']),
-      supabase.from('email_send_log').select('id', { count: 'exact', head: true }).in('status', ['pending', 'queued']),
-      supabase.from('newsletter_subscribers').select('id', { count: 'exact', head: true }),
-    ])
+      const [logsRes, sentRes, failedRes, pendingRes, subsRes] = await Promise.all([
+        baseQuery,
+        supabase.from('email_send_log').select('id', { count: 'exact', head: true }).eq('status', 'sent'),
+        supabase.from('email_send_log').select('id', { count: 'exact', head: true }).in('status', ['failed', 'error', 'bounced']),
+        supabase.from('email_send_log').select('id', { count: 'exact', head: true }).in('status', ['pending', 'queued']),
+        supabase.from('newsletter_subscribers').select('id', { count: 'exact', head: true }),
+      ])
+      const failedQuery = [logsRes, sentRes, failedRes, pendingRes, subsRes].find(result => result.error)
+      if (failedQuery?.error) throw failedQuery.error
 
-    setLogs((rows as LogRow[]) || [])
-    const sent = sentRes.count || 0
-    const failed = failedRes.count || 0
-    const pending = pendingRes.count || 0
-    setStats({
-      total: sent + failed + pending,
-      sent, failed, pending,
-      subscribers: subsRes.count || 0,
-    })
-    setLoading(false)
-  }
+      setLogs((logsRes.data as LogRow[]) || [])
+      const sent = sentRes.count || 0
+      const failed = failedRes.count || 0
+      const pending = pendingRes.count || 0
+      setStats({ total: sent + failed + pending, sent, failed, pending, subscribers: subsRes.count || 0 })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not load newsletter data'
+      setLoadError(message)
+    } finally {
+      setLoading(false)
+    }
+  }, [filter])
 
-  // loadData intentionally follows the selected template filter.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { loadData() }, [filter])
+  useEffect(() => { void loadData() }, [loadData])
 
   const runDigest = async () => {
     setRunning(true)
@@ -72,7 +77,7 @@ export default function AdminNewsletter() {
       if (data?.sent > 0) toast.success(`Digest sent to ${data.sent} subscribers`)
       else if (data?.reason === 'no_new_products' && !data?.posts) toast.info('No new content to send today')
       else toast.success('Digest job completed')
-      setTimeout(loadData, 1500)
+      setTimeout(() => { void loadData() }, 1500)
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : 'Failed to run digest'
       toast.error(message)
@@ -85,7 +90,10 @@ export default function AdminNewsletter() {
     if (!window.confirm('Send a test browser notification to every customer who enabled push alerts?')) return
     setPushRunning(true)
     try {
-      const response = await fetch(apiUrl('/api/admin/push/test'), { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' } })
+      const { data: sessionData } = await authSupabase.auth.getSession()
+      const headers: HeadersInit = { 'content-type': 'application/json' }
+      if (sessionData.session?.access_token) headers.authorization = `Bearer ${sessionData.session.access_token}`
+      const response = await fetch(apiUrl('/api/admin/push/test'), { method: 'POST', credentials: 'include', headers })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data.error || 'Test push failed')
       toast.success(`Test alert sent to ${data.sent} of ${data.total} opted-in browsers`)
@@ -124,6 +132,14 @@ export default function AdminNewsletter() {
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div className="bg-destructive/10 border border-destructive/30 text-destructive rounded-lg p-4 mb-6 text-sm">
+          <p className="font-semibold mb-1">Couldn’t load newsletter data</p>
+          <p>{loadError}</p>
+          <button onClick={() => void loadData()} className="mt-3 underline font-medium">Retry</button>
+        </div>
+      )}
 
       {/* Stat cards */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
