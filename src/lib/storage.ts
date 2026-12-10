@@ -11,14 +11,15 @@ export interface R2UploadResult {
 // originals are not rewritten automatically; every new upload is optimized.
 const MAX_IMAGE_UPLOAD_BYTES = 0
 const MAX_IMAGE_EDGE = 1400
+const REVIEW_IMAGE_MAX_EDGE = 1200
 const OPTIMIZABLE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png'])
 
-async function optimizeImageUpload(file: Blob): Promise<Blob> {
+async function optimizeImageUpload(file: Blob, maxEdge: number, preferWebp = false): Promise<Blob> {
   if (!OPTIMIZABLE_IMAGE_TYPES.has(file.type) || file.size <= MAX_IMAGE_UPLOAD_BYTES || typeof createImageBitmap === 'undefined') return file
 
   const bitmap = await createImageBitmap(file)
   try {
-    const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(bitmap.width, bitmap.height))
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height))
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(bitmap.width * scale))
     canvas.height = Math.max(1, Math.round(bitmap.height * scale))
@@ -27,7 +28,7 @@ async function optimizeImageUpload(file: Blob): Promise<Blob> {
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
 
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', 0.82))
-    return blob?.type === 'image/webp' && blob.size < file.size ? blob : file
+    return blob?.type === 'image/webp' && (preferWebp || blob.size < file.size) ? blob : file
   } finally {
     bitmap.close()
   }
@@ -45,7 +46,8 @@ async function authHeaders() {
 export async function uploadToR2(folder: string, file: Blob, key: string, contentType = file.type || 'application/octet-stream'): Promise<R2UploadResult> {
   let uploadFile = file
   try {
-    uploadFile = await optimizeImageUpload(file)
+    const isReviewPhoto = folder === 'review-photos'
+    uploadFile = await optimizeImageUpload(file, isReviewPhoto ? REVIEW_IMAGE_MAX_EDGE : MAX_IMAGE_EDGE, isReviewPhoto)
     if (uploadFile !== file) {
       key = webpObjectKey(key)
       contentType = 'image/webp'
