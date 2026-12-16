@@ -75,6 +75,17 @@ async function dashboard(input: { from?: string; to?: string } | undefined) {
   const expenseTotal = (e.data || []).reduce((s, r) => s + number(r.amount), 0)
   return { revenue, expenses: expenseTotal, materialCost, inventoryValue: (stock.data || []).reduce((s, r) => s + number(r.quantity) * number(r.unit_cost), 0), grossProfit: revenue - materialCost, netProfit: revenue - materialCost - expenseTotal, orderCount: o.data?.length || 0, lowStock: (stock.data || []).filter(r => number(r.quantity) <= number(r.reorder_level)).slice(0, 6), latestSync: null, recentOrders: [] }
 }
+async function syncStoreProductsToInventory() {
+  const { data: products, error } = await db.from('products').select('id,name,stock,price,sale_price,is_active').limit(5000)
+  if (error) throw error
+  for (const product of products || []) {
+    const externalId = String(product.id)
+    const existing = await db.from('books_inventory_items').select('id').eq('product_external_id', externalId).maybeSingle()
+    const payload = { kind: 'finished_product', name: String(product.name || `Product ${externalId}`), product_external_id: externalId, unit: 'piece', quantity: number(product.stock), unit_cost: number(product.sale_price ?? product.price), reorder_level: 0, updated_at: new Date().toISOString() }
+    if (existing.data?.id) await db.from('books_inventory_items').update(payload).eq('id', existing.data.id)
+    else { const inserted = await db.from('books_inventory_items').insert(payload); if (inserted.error) throw inserted.error }
+  }
+}
 async function procedure(name: string, input: any, req: Request) {
   if (name === 'auth.me') return await booksUser(req)
   if (name === 'auth.logout') return { success: true }
@@ -120,7 +131,7 @@ async function procedure(name: string, input: any, req: Request) {
     const row = inventory.data
     return { ...row, materialId: row.material_id, productExternalId: row.product_external_id, unitCost: row.unit_cost, reorderLevel: row.reorder_level }
   }
-  if (name === 'books.inventory') { const { data, error } = await db.from('books_inventory_items').select('*').order('kind').order('name'); if (error) throw error; return (data || []).map(row => ({ ...row, materialId: row.material_id, productExternalId: row.product_external_id, unitCost: row.unit_cost, reorderLevel: row.reorder_level })) }
+  if (name === 'books.inventory') { await syncStoreProductsToInventory(); const { data, error } = await db.from('books_inventory_items').select('*').order('kind').order('name'); if (error) throw error; return (data || []).map(row => ({ ...row, materialId: row.material_id, productExternalId: row.product_external_id, unitCost: row.unit_cost, reorderLevel: row.reorder_level })) }
   if (name === 'books.connection') { const { data, error } = await db.from('books_sync_events').select('*').order('completed_at', { ascending: false }).limit(8); if (error) throw error; const summary = await storefrontSummary(); return { configured: Boolean(Deno.env.get('STORE_SYNC_SECRET')), events: data || [], orderCount: summary.orderCount, productCount: summary.productCount } }
   throw new Error(`Unknown procedure: ${name}`)
 }
