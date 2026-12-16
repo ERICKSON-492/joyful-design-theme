@@ -1,0 +1,124 @@
+import { createClient } from 'npm:@supabase/supabase-js@2'
+
+const supabaseUrl = Deno.env.get('SUPABASE_URL')!.replace(/\/$/, '')
+const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } })
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Content-Type': 'application/json',
+}
+const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: corsHeaders })
+const number = (value: unknown) => Number.isFinite(Number(value)) ? Number(value) : 0
+
+async function userFromRequest(req: Request) {
+  const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
+  if (!token) return null
+  const { data } = await db.auth.getUser(token)
+  return data.user || null
+}
+async function requireAdmin(req: Request) {
+  const user = await userFromRequest(req)
+  if (!user) throw new Error('Authentication required')
+  const { data, error } = await db.rpc('is_admin', { _user_id: user.id })
+  if (error || !data) throw new Error('Admin access required')
+  return user
+}
+async function catalogueToken() {
+  const secret = Deno.env.get('STORE_SYNC_SECRET') || ''
+  if (!secret) return ''
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const bytes = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('ushanga-customer-catalogue-v1')))
+  return [...bytes].map(value => value.toString(16).padStart(2, '0')).join('')
+}
+async function storefrontProducts() {
+  const { data, error } = await db.from('products').select('id,name,description,category,subcategory,price,sale_price,stock,is_active,image_url,image_urls,is_preorder,updated_at').order('category').order('name').limit(5000)
+  if (error) throw error
+  return (data || []).map((product: Record<string, unknown>) => {
+    const images = Array.isArray(product.image_urls) ? product.image_urls.filter((v): v is string => typeof v === 'string' && v.length > 0) : []
+    if (typeof product.image_url === 'string' && product.image_url && !images.includes(product.image_url)) images.unshift(product.image_url)
+    return { externalId: String(product.id), name: String(product.name || ''), description: product.description ?? null, category: product.category ?? null, subcategory: product.subcategory ?? null, price: number(product.price), salePrice: product.sale_price == null ? null : number(product.sale_price), stock: number(product.stock), active: product.is_active !== false, preorder: Boolean(product.is_preorder), images, updatedAt: product.updated_at ?? null }
+  })
+}
+async function storefrontSummary() {
+  const [products, orders, custom] = await Promise.all([
+    db.from('products').select('id,name,category,stock,is_active').order('name').limit(1000),
+    db.from('orders').select('id,phone,customer_name,email,total_amount,status,created_at').order('created_at', { ascending: false }).limit(1000),
+    db.from('custom_orders').select('id').limit(1000),
+  ])
+  if (products.error) throw products.error
+  if (orders.error) throw orders.error
+  if (custom.error) throw custom.error
+  const rows = orders.data || []
+  return { configured: true, connected: true, error: null, productCount: products.data?.length || 0, orderCount: rows.length, customOrderCount: custom.data?.length || 0, revenue: rows.reduce((sum, row) => sum + number(row.total_amount), 0), products: (products.data || []).map(row => ({ externalId: String(row.id), name: row.name, category: row.category, stock: number(row.stock), active: row.is_active !== false })), recentOrders: rows.slice(0, 6).map(row => ({ externalId: String(row.id), customerName: row.customer_name, customerEmail: row.email, customerPhone: row.phone, totalAmount: number(row.total_amount), status: row.status || 'unknown', orderDate: row.created_at })), lastOrderAt: rows[0]?.created_at || null }
+}
+async function dashboard(input: { from?: string; to?: string } | undefined) {
+  const from = input?.from || null
+  const to = input?.to || null
+  let orders = db.from('orders').select('total_amount,created_at').limit(5000)
+  let expenses = db.from('books_expenses').select('amount,expense_date').limit(5000)
+  let usage = db.from('books_material_usage').select('quantity,unit_cost,used_at').limit(5000)
+  if (from) { orders = orders.gte('created_at', from); expenses = expenses.gte('expense_date', from); usage = usage.gte('used_at', from) }
+  if (to) { orders = orders.lte('created_at', to); expenses = expenses.lte('expense_date', to); usage = usage.lte('used_at', to) }
+  const [o, e, u, stock] = await Promise.all([orders, expenses, usage, db.from('books_inventory_items').select('quantity,unit_cost,reorder_level').limit(5000)])
+  if (o.error) throw o.error; if (e.error) throw e.error; if (u.error) throw u.error; if (stock.error) throw stock.error
+  const revenue = (o.data || []).reduce((s, r) => s + number(r.total_amount), 0)
+  const materialCost = (u.data || []).reduce((s, r) => s + number(r.quantity) * number(r.unit_cost), 0)
+  const expenseTotal = (e.data || []).reduce((s, r) => s + number(r.amount), 0)
+  return { revenue, expenses: expenseTotal, materialCost, inventoryValue: (stock.data || []).reduce((s, r) => s + number(r.quantity) * number(r.unit_cost), 0), grossProfit: revenue - materialCost, netProfit: revenue - materialCost - expenseTotal, orderCount: o.data?.length || 0, lowStock: (stock.data || []).filter(r => number(r.quantity) <= number(r.reorder_level)).slice(0, 6), latestSync: null, recentOrders: [] }
+}
+async function procedure(name: string, input: any, req: Request) {
+  if (name === 'auth.me') return await userFromRequest(req)
+  if (name === 'auth.logout') return { success: true }
+  if (name === 'books.customerCatalogue') {
+    const token = await catalogueToken()
+    if (!token || input?.token !== token) throw new Error('Invalid catalogue share link')
+    return { configured: true, connected: true, error: null, products: await storefrontProducts() }
+  }
+  await requireAdmin(req)
+  if (name === 'books.dashboard') return dashboard(input)
+  if (name === 'books.storefront') return storefrontSummary()
+  if (name === 'books.catalogue') return { products: await storefrontProducts() }
+  if (name === 'books.catalogueShare') return { token: await catalogueToken() }
+  if (name === 'books.materials') {
+    const { data, error } = await db.from('books_materials').select('*').order('updated_at', { ascending: false }); if (error) throw error
+    const { data: history } = await db.from('books_material_price_history').select('*').order('effective_date', { ascending: false }); const { data: usage } = await db.from('books_material_usage').select('*').order('used_at', { ascending: false }).limit(50)
+    return (data || []).map(row => ({ ...row, currentUnitPrice: row.current_unit_price, reorderLevel: row.reorder_level, priceHistory: (history || []).filter(item => item.material_id === row.id), usage: (usage || []).filter(item => item.material_id === row.id) }))
+  }
+  if (name === 'books.addMaterial') {
+    const { data, error } = await db.from('books_materials').insert({ name: input.name, sku: input.sku || null, unit: input.unit, supplier: input.supplier || null, current_unit_price: input.currentUnitPrice, reorder_level: input.reorderLevel || 0 }).select('id').single(); if (error) throw error
+    await db.from('books_material_price_history').insert({ material_id: data.id, supplier: input.supplier || null, unit_price: input.currentUnitPrice, note: 'Initial price' }); return data.id
+  }
+  if (name === 'books.expenses') { const { data, error } = await db.from('books_expenses').select('*').order('expense_date', { ascending: false }).limit(100); if (error) throw error; return (data || []).map(row => ({ ...row, expenseDate: row.expense_date, paymentStatus: row.payment_status })) }
+  if (name === 'books.addExpense') { const { data, error } = await db.from('books_expenses').insert({ category: input.category, description: input.description, vendor: input.vendor || null, amount: input.amount, expense_date: input.expenseDate, payment_status: input.paymentStatus || 'paid', notes: input.notes || null }).select('id').single(); if (error) throw error; return data.id }
+  if (name === 'books.inventory') { const { data, error } = await db.from('books_inventory_items').select('*').order('kind').order('name'); if (error) throw error; return (data || []).map(row => ({ ...row, materialId: row.material_id, productExternalId: row.product_external_id, unitCost: row.unit_cost, reorderLevel: row.reorder_level })) }
+  if (name === 'books.connection') { const { data, error } = await db.from('books_sync_events').select('*').order('completed_at', { ascending: false }).limit(8); if (error) throw error; const summary = await storefrontSummary(); return { configured: Boolean(Deno.env.get('STORE_SYNC_SECRET')), events: data || [], orderCount: summary.orderCount, productCount: summary.productCount } }
+  throw new Error(`Unknown procedure: ${name}`)
+}
+
+Deno.serve(async req => {
+  if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders })
+  try {
+    const url = new URL(req.url)
+    const rawInput = url.searchParams.get('input')
+    const parsed = rawInput ? JSON.parse(rawInput) : await req.json().catch(() => ({}))
+    const procedurePath = url.pathname.split('/').pop() || ''
+    const calls = Array.isArray(parsed)
+      ? parsed
+      : parsed?.[0]
+        ? Object.values(parsed).map((call: any) => ({ path: procedurePath, input: call?.json ?? call }))
+        : [{ path: procedurePath || url.searchParams.get('path') || parsed.path, input: parsed.input ?? parsed }]
+    const results = []
+    for (const call of calls) {
+      const input = call.input?.json ?? call.input ?? undefined
+      const value = await procedure(String(call.path || ''), input, req)
+      results.push({ result: { data: { json: value } } })
+    }
+    return response(results.length === 1 ? results[0] : results)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    const code = /Authentication|required|Admin access|Invalid catalogue/.test(message) ? 401 : 500
+    return response({ error: { message } }, code)
+  }
+})
