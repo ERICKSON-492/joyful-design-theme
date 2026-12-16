@@ -1,4 +1,8 @@
 const STOREFRONT_ORIGIN = "https://ushangachronicles.com";
+const STOREFRONT_ORIGINS = new Set([
+  STOREFRONT_ORIGIN,
+  "https://www.ushangachronicles.com",
+]);
 const LOCAL_ORIGINS = new Set(["http://localhost:3000", "http://localhost:5173"]);
 
 type AuthMessage = {
@@ -14,7 +18,7 @@ const readyPromise = new Promise<void>(resolve => {
 });
 
 function isAllowedParentOrigin(origin: string) {
-  return origin === STOREFRONT_ORIGIN || LOCAL_ORIGINS.has(origin);
+  return STOREFRONT_ORIGINS.has(origin) || LOCAL_ORIGINS.has(origin);
 }
 
 function parentOrigin() {
