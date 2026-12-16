@@ -48,7 +48,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <header className="topbar">
           <button className="mobile-menu" onClick={() => setOpen(true)} aria-label="Open navigation"><Menu size={20} /></button>
           <div><div className="eyebrow">NAIROBI · KENYA / BOOKKEEPING DESK</div><h1>{nav.find(item => item.href === location || (item.href !== booksPath() && location.startsWith(item.href)))?.label ?? "Overview"}</h1></div>
-          <div className="topbar-meta"><span className={`role-pill ${admin ? "is-admin" : ""}`}>{admin ? "ADMIN" : "READ-ONLY"}</span><div className="avatar">{user?.name?.slice(0, 1).toUpperCase() ?? "U"}</div></div>
+          <div className="topbar-meta"><span className={`role-pill ${admin ? "is-admin" : ""}`}>{admin ? "ADMIN" : "READ-ONLY"}</span>{isAuthenticated ? <button className="quiet-button topbar-auth" onClick={() => logout()}><LogOut size={14} /> Sign out</button> : <button className="primary-button topbar-auth" onClick={() => startLogin()}><Shield size={14} /> Admin sign in</button>}<div className="avatar">{user?.name?.slice(0, 1).toUpperCase() ?? "U"}</div></div>
         </header>
         <div className="page-content">{children}</div>
       </main>
