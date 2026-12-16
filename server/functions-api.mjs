@@ -43,7 +43,10 @@ async function sendPushMessage(token, { title, body, url }) {
       token,
       notification: { title, body },
       data: { title, body, url },
-      webpush: { fcmOptions: { link: `https://ushangachronicles.com${url}` } },
+      // This request is sent directly to the FCM HTTP v1 REST endpoint. REST
+      // uses the protobuf JSON field name `fcm_options`; the Admin SDK uses
+      // the camelCase `fcmOptions` form when it serializes the same object.
+      webpush: { fcm_options: { link: `https://ushangachronicles.com${url}` } },
     } }),
   })
   if (!response.ok) throw new Error(`FCM returned ${response.status}: ${await response.text()}`)
@@ -62,16 +65,18 @@ export async function sendPushBroadcast(pool, payload) {
   )).rows
   let sent = 0
   let failed = 0
+  const errors = []
   for (const row of tokens) {
     try {
       if (await sendPushMessage(row.token, payload)) sent += 1
     } catch (error) {
       failed += 1
       console.error(`FCM product notification failed for token ${row.id}:`, error.message)
+      if (errors.length < 3) errors.push(String(error.message).slice(0, 300))
       if (/404|UNREGISTERED|registration-token-not-registered/i.test(error.message)) await pool.query('UPDATE public.fcm_tokens SET enabled=false WHERE id=$1', [row.id]).catch(() => {})
     }
   }
-  return { configured: true, total: tokens.length, sent, failed }
+  return { configured: true, total: tokens.length, sent, failed, ...(errors.length ? { errors } : {}) }
 }
 
 export async function notifyAdminOfEnquiry(pool, enquiry) {
