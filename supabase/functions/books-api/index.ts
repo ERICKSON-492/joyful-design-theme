@@ -25,6 +25,13 @@ async function requireAdmin(req: Request) {
   if (error || !data) throw new Error('Admin access required')
   return user
 }
+async function booksUser(req: Request) {
+  const user = await userFromRequest(req)
+  if (!user) return null
+  const { data } = await db.rpc('is_admin', { _user_id: user.id })
+  const metadata = user.user_metadata as Record<string, unknown> | undefined
+  return { ...user, id: user.id, email: user.email, name: metadata?.full_name || metadata?.name || user.email?.split('@')[0] || 'Admin', role: data ? 'admin' : 'user' }
+}
 async function catalogueToken() {
   const secret = Deno.env.get('STORE_SYNC_SECRET') || ''
   if (!secret) return ''
@@ -69,7 +76,7 @@ async function dashboard(input: { from?: string; to?: string } | undefined) {
   return { revenue, expenses: expenseTotal, materialCost, inventoryValue: (stock.data || []).reduce((s, r) => s + number(r.quantity) * number(r.unit_cost), 0), grossProfit: revenue - materialCost, netProfit: revenue - materialCost - expenseTotal, orderCount: o.data?.length || 0, lowStock: (stock.data || []).filter(r => number(r.quantity) <= number(r.reorder_level)).slice(0, 6), latestSync: null, recentOrders: [] }
 }
 async function procedure(name: string, input: any, req: Request) {
-  if (name === 'auth.me') return await userFromRequest(req)
+  if (name === 'auth.me') return await booksUser(req)
   if (name === 'auth.logout') return { success: true }
   if (name === 'books.customerCatalogue') {
     const token = await catalogueToken()
