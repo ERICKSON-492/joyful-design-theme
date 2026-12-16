@@ -131,7 +131,21 @@ async function procedure(name: string, input: any, req: Request) {
     const row = inventory.data
     return { ...row, materialId: row.material_id, productExternalId: row.product_external_id, unitCost: row.unit_cost, reorderLevel: row.reorder_level }
   }
-  if (name === 'books.inventory') { await syncStoreProductsToInventory(); const { data, error } = await db.from('books_inventory_items').select('*').order('kind').order('name'); if (error) throw error; return (data || []).map(row => ({ ...row, materialId: row.material_id, productExternalId: row.product_external_id, unitCost: row.unit_cost, reorderLevel: row.reorder_level })) }
+  if (name === 'books.inventory') {
+    const productResult = await db.from('products').select('id,name,stock,price,sale_price,is_active').limit(5000)
+    if (productResult.error) throw productResult.error
+    try { await syncStoreProductsToInventory() } catch (error) { console.error('Books product inventory sync warning', error) }
+    const inventoryResult = await db.from('books_inventory_items').select('*').order('kind').order('name')
+    if (inventoryResult.error) throw inventoryResult.error
+    const rows = (inventoryResult.data || []).map(row => ({ ...row, materialId: row.material_id, productExternalId: row.product_external_id, unitCost: row.unit_cost, reorderLevel: row.reorder_level }))
+    const knownProducts = new Set(rows.map(row => String(row.productExternalId || '')))
+    for (const product of productResult.data || []) {
+      const externalId = String(product.id)
+      if (knownProducts.has(externalId)) continue
+      rows.push({ id: `product-${externalId}`, kind: 'finished_product', name: product.name, materialId: null, productExternalId: externalId, unit: 'piece', quantity: number(product.stock), unitCost: number(product.sale_price ?? product.price), reorderLevel: 0, updated_at: new Date().toISOString() })
+    }
+    return rows.sort((a, b) => `${a.kind}:${a.name}`.localeCompare(`${b.kind}:${b.name}`))
+  }
   if (name === 'books.connection') { const { data, error } = await db.from('books_sync_events').select('*').order('completed_at', { ascending: false }).limit(8); if (error) throw error; const summary = await storefrontSummary(); return { configured: Boolean(Deno.env.get('STORE_SYNC_SECRET')), events: data || [], orderCount: summary.orderCount, productCount: summary.productCount } }
   throw new Error(`Unknown procedure: ${name}`)
 }
