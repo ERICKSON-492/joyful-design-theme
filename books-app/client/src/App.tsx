@@ -14,6 +14,16 @@ import Connection from "./pages/Connection";
 import Catalogue from "./pages/Catalogue";
 import CustomerCatalogue from "./pages/CustomerCatalogue";
 
-function Router() { return <Switch><Route path="/books" component={Home} /><Route path="/books/" component={Home} /><Route path="/books/materials" component={Materials} /><Route path="/books/inventory" component={Inventory} /><Route path="/books/expenses" component={Expenses} /><Route path="/books/sales" component={Sales} /><Route path="/books/reports" component={Reports} /><Route path="/books/connection" component={Connection} /><Route path="/books/catalogue/view" component={CustomerCatalogue} /><Route path="/books/catalogue" component={Catalogue} /><Route path="/books/404" component={NotFound} /><Route component={NotFound} /></Switch>; }
+const embeddedRoute = new URLSearchParams(window.location.search).get("route");
+if (window.location.pathname === "/books/index.html" && embeddedRoute) {
+  const route = embeddedRoute.startsWith("/") ? embeddedRoute : `/${embeddedRoute}`;
+  window.history.replaceState(null, "", `/books${route === "/" ? "/" : route}`);
+}
 
-export default function App() { return <ErrorBoundary><ThemeProvider defaultTheme="light"><TooltipProvider><Toaster /><Router /></TooltipProvider></ThemeProvider></ErrorBoundary>; }
+function Router() {
+  return <Switch><Route path="/books" component={Home} /><Route path="/books/" component={Home} /><Route path="/books/materials" component={Materials} /><Route path="/books/inventory" component={Inventory} /><Route path="/books/expenses" component={Expenses} /><Route path="/books/sales" component={Sales} /><Route path="/books/reports" component={Reports} /><Route path="/books/connection" component={Connection} /><Route path="/books/catalogue/view" component={CustomerCatalogue} /><Route path="/books/catalogue" component={Catalogue} /><Route path="/books/404" component={NotFound} /><Route component={NotFound} /></Switch>;
+}
+
+export default function App() {
+  return <ErrorBoundary><ThemeProvider defaultTheme="light"><TooltipProvider><Toaster /><Router /></TooltipProvider></ThemeProvider></ErrorBoundary>;
+}

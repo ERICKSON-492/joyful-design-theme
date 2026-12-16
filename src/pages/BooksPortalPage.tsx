@@ -6,8 +6,11 @@ export default function BooksPortalPage() {
   const booksOrigin = window.location.origin
   const src = useMemo(() => {
     const pathname = window.location.pathname.replace(/^\/books/, '') || '/'
-    const targetPath = `/books${pathname === '/' ? '/' : pathname}`
+    // Load the static Books shell directly. Embedding the current /books/*
+    // URL would route back through this storefront wrapper and recurse.
+    const targetPath = '/books/index.html'
     const params = new URLSearchParams(window.location.search)
+    params.set('route', pathname === '/' ? '/' : pathname)
     if (!params.has('shareOrigin')) params.set('shareOrigin', booksOrigin)
     const query = params.toString()
     return `${booksOrigin}${targetPath}${query ? `?${query}` : ''}${window.location.hash}`
