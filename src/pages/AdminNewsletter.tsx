@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/dbClient'
 import { invokeFunction } from '@/lib/functions'
-import { apiUrl } from '@/lib/apiBase'
 import { Mail, Send, CheckCircle2, XCircle, Loader2, Eye, RefreshCw, Users, Bell, type LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
-import { supabase as authSupabase } from '@/integrations/supabase/client'
 
 interface LogRow {
   id: string
@@ -90,12 +88,7 @@ export default function AdminNewsletter() {
     if (!window.confirm('Send a test browser notification to every customer who enabled push alerts?')) return
     setPushRunning(true)
     try {
-      const { data: sessionData } = await authSupabase.auth.getSession()
-      const headers: HeadersInit = { 'content-type': 'application/json' }
-      if (sessionData.session?.access_token) headers.authorization = `Bearer ${sessionData.session.access_token}`
-      const response = await fetch(apiUrl('/api/admin/push/test'), { method: 'POST', credentials: 'include', headers })
-      const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(data.error || 'Test push failed')
+      const data = await invokeFunction<{ total?: number; sent?: number; failed?: number; errors?: string[] }>('push-notifications', { action: 'test' })
       toast.success(`Test alert sent to ${data.sent} of ${data.total} opted-in browsers`)
       setLastResult({ pushTest: data })
     } catch (e: unknown) {

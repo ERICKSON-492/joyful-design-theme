@@ -13,9 +13,9 @@ In Firebase Console:
 5. Enable the Firebase Cloud Messaging API in the linked Google Cloud project.
 6. Create a service account with permission to send Firebase Cloud Messaging messages and download its JSON key.
 
-## 2. Add frontend variables to Render
+## 2. Add frontend variables to the web build
 
-Add these as Render environment variables for the frontend build:
+Add these as environment variables for the frontend build:
 
 ```text
 VITE_FIREBASE_API_KEY
@@ -29,16 +29,15 @@ VITE_FIREBASE_VAPID_KEY
 
 The web configuration and VAPID public key are safe to expose in the browser. They are not server secrets.
 
-## 3. Add server variables to Render
+## 3. Configure Supabase
 
-Add these to the Render API service only:
+Apply the push-token migration and deploy the `push-notifications` Edge Function. Store the Firebase service account JSON as a Supabase Edge Function secret, not in the repository:
 
 ```text
-FCM_PROJECT_ID=your-firebase-project-id
 FCM_SERVICE_ACCOUNT_JSON={the complete downloaded service-account JSON on one line}
 ```
 
-Keep `FCM_SERVICE_ACCOUNT_JSON` private. Do not put it in the repository, frontend variables, or `VITE_*` variables.
+The function reads `project_id` from the service-account JSON. Keep `FCM_SERVICE_ACCOUNT_JSON` private. Do not put it in the repository, frontend variables, or `VITE_*` variables.
 
 The existing `RESEND_API_KEY` and `EMAIL_FROM` variables continue to control email delivery.
 
@@ -49,8 +48,8 @@ After deployment:
 1. A public visitor sees **Get instant new-product alerts**.
 2. They select **Enable alerts**.
 3. The browser asks for notification permission.
-4. The browser token is stored in Neon.
-5. When an active product is created, the server sends an FCM alert immediately.
+4. The browser token is stored in Supabase.
+5. When an active product is created, the Supabase Edge Function sends an FCM alert immediately.
 6. The Firebase service worker displays the alert even when the site is closed.
 
 Customers must opt in once. Browsers that deny permission must be re-enabled from the browser's site notification settings.

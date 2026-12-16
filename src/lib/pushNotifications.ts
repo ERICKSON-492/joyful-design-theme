@@ -1,6 +1,6 @@
 import { getApp, getApps, initializeApp } from 'firebase/app'
 import { deleteToken, getMessaging, getToken, isSupported, onMessage, type Messaging } from 'firebase/messaging'
-import { apiUrl } from './apiBase'
+import { supabase } from '@/integrations/supabase/client'
 
 const config = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -58,13 +58,8 @@ export async function enablePushNotifications() {
     token = await getToken(client, { vapidKey, serviceWorkerRegistration: registration })
   }
   if (!token) throw new Error('Firebase did not return a browser token.')
-  const response = await fetch(apiUrl('/api/push/register'), {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token }),
-  })
-  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'Could not register this browser for alerts.')
+  const { error } = await supabase.functions.invoke('push-notifications', { body: { action: 'register', token } })
+  if (error) throw new Error(error.message || 'Could not register this browser for alerts.')
   localStorage.setItem('ushanga_push_enabled', 'true')
   return token
 }

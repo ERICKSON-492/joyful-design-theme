@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input'
 import { toast } from 'sonner'
 import { uploadToR2 } from '@/lib/storage'
 import { getActiveSalePrice, toDatetimeLocal, toIsoTimestamp } from '@/lib/salePrice'
+import { invokeFunction } from '@/lib/functions'
 import { Plus, Trash2, Edit, X, Upload, Layers, GripVertical, Search, SlidersHorizontal } from 'lucide-react'
 import { supabase } from '@/integrations/supabase/client'
 
@@ -160,6 +161,10 @@ export default function AdminProducts() {
       const { data: savedProduct, error } = await query
       if (error || !savedProduct) throw error || new Error('Product save failed')
       toast.success(editId ? 'Product updated!' : 'Product added!')
+      if (!editId && savedProduct.is_active) {
+        invokeFunction('push-notifications', { action: 'new-product', product: { id: savedProduct.id, name: savedProduct.name } })
+          .catch(error => console.error('new-product push failed:', error))
+      }
       if (editId) setProducts(prev => prev.map(product => product.id === editId ? savedProduct : product))
       else setProducts(prev => [savedProduct, ...prev])
       resetForm()
