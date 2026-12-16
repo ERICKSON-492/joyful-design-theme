@@ -92,6 +92,27 @@ async function procedure(name: string, input: any, req: Request) {
   }
   if (name === 'books.expenses') { const { data, error } = await db.from('books_expenses').select('*').order('expense_date', { ascending: false }).limit(100); if (error) throw error; return (data || []).map(row => ({ ...row, expenseDate: row.expense_date, paymentStatus: row.payment_status })) }
   if (name === 'books.addExpense') { const { data, error } = await db.from('books_expenses').insert({ category: input.category, description: input.description, vendor: input.vendor || null, amount: input.amount, expense_date: input.expenseDate, payment_status: input.paymentStatus || 'paid', notes: input.notes || null }).select('id').single(); if (error) throw error; return data.id }
+  if (name === 'books.adjustStock') {
+    const quantity = Number(input?.quantity)
+    if (!input || !Number.isFinite(quantity) || quantity < 0) throw new Error('A valid non-negative quantity is required')
+    const movementType = input.movementType === 'purchase' ? 'purchase' : input.movementType === 'adjustment' ? 'adjustment' : null
+    if (!movementType) throw new Error('Movement type must be purchase or adjustment')
+    if (!input.itemId && !String(input.name || '').trim()) throw new Error('Item name is required for a new inventory item')
+    let current: any = null
+    if (input.itemId) {
+      const result = await db.from('books_inventory_items').select('*').eq('id', input.itemId).single()
+      if (result.error) throw result.error
+      current = result.data
+    }
+    const nextQuantity = current ? (movementType === 'purchase' ? number(current.quantity) + quantity : quantity) : quantity
+    const payload = { name: current?.name || String(input.name).trim(), kind: current?.kind || (input.kind === 'finished_product' ? 'finished_product' : 'raw_material'), unit: current?.unit || String(input.unit || 'piece').trim(), quantity: nextQuantity, unit_cost: Number.isFinite(Number(input.unitCost)) ? Number(input.unitCost) : number(current?.unit_cost), reorder_level: Number.isFinite(Number(input.reorderLevel)) ? Number(input.reorderLevel) : number(current?.reorder_level), material_id: current?.material_id || input.materialId || null, product_external_id: current?.product_external_id || input.productExternalId || null, updated_at: new Date().toISOString() }
+    const inventory = current ? await db.from('books_inventory_items').update(payload).eq('id', current.id).select('*').single() : await db.from('books_inventory_items').insert(payload).select('*').single()
+    if (inventory.error) throw inventory.error
+    const movement = await db.from('books_stock_movements').insert({ inventory_item_id: inventory.data.id, movement_type: movementType, quantity, unit_cost: payload.unit_cost, notes: input.notes || null }).select('id').single()
+    if (movement.error) throw movement.error
+    const row = inventory.data
+    return { ...row, materialId: row.material_id, productExternalId: row.product_external_id, unitCost: row.unit_cost, reorderLevel: row.reorder_level }
+  }
   if (name === 'books.inventory') { const { data, error } = await db.from('books_inventory_items').select('*').order('kind').order('name'); if (error) throw error; return (data || []).map(row => ({ ...row, materialId: row.material_id, productExternalId: row.product_external_id, unitCost: row.unit_cost, reorderLevel: row.reorder_level })) }
   if (name === 'books.connection') { const { data, error } = await db.from('books_sync_events').select('*').order('completed_at', { ascending: false }).limit(8); if (error) throw error; const summary = await storefrontSummary(); return { configured: Boolean(Deno.env.get('STORE_SYNC_SECRET')), events: data || [], orderCount: summary.orderCount, productCount: summary.productCount } }
   throw new Error(`Unknown procedure: ${name}`)

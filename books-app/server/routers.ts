@@ -29,6 +29,7 @@ export const appRouter = router({
     expenses: adminProcedure.query(() => listExpenses()),
     addExpense: adminProcedure.input(z.object({ category: z.enum(["supplier", "shipping", "packaging", "marketing", "wages", "other"]), description: z.string().min(2), vendor: z.string().optional(), amount: z.coerce.number().positive(), expenseDate: z.string(), paymentStatus: z.enum(["paid", "pending", "cancelled"]).default("paid"), notes: z.string().optional() })).mutation(({ input }) => createExpense({ ...input, amount: String(input.amount), expenseDate: new Date(input.expenseDate) })),
     inventory: adminProcedure.query(() => listInventory()),
+    adjustStock: adminProcedure.input(z.object({ itemId: z.coerce.number().optional(), name: z.string().optional(), kind: z.enum(["raw_material", "finished_product"]).optional(), unit: z.string().optional(), quantity: z.coerce.number().nonnegative(), unitCost: z.coerce.number().nonnegative().optional(), reorderLevel: z.coerce.number().nonnegative().optional(), movementType: z.enum(["purchase", "adjustment"]), notes: z.string().optional() })).mutation(({ input }) => input),
     connection: adminProcedure.query(() => getConnectionStatus()),
     storefront: adminProcedure.query(() => getStorefrontSummary()),
     catalogue: adminProcedure.query(() => getCatalogue()),
