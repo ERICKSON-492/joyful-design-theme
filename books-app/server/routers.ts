@@ -34,6 +34,7 @@ export const appRouter = router({
     storefront: adminProcedure.query(() => getStorefrontSummary()),
     catalogue: adminProcedure.query(() => getCatalogue()),
     catalogueShare: adminProcedure.query(() => ({ token: getCatalogueShareToken() })),
+    updateProduct: adminProcedure.input(z.object({ externalId: z.string().min(1), name: z.string().min(1), description: z.string().nullable().optional(), category: z.string().nullable().optional(), subcategory: z.string().nullable().optional(), price: z.coerce.number().nonnegative(), salePrice: z.coerce.number().nonnegative().nullable().optional(), stock: z.coerce.number().nonnegative(), active: z.boolean(), preorder: z.boolean(), images: z.array(z.string()).default([]) })).mutation(({ input }) => input),
     customerCatalogue: publicProcedure.input(z.object({ token: z.string().length(64) })).query(({ input }) => {
       if (!isValidCatalogueShareToken(input.token)) throw new TRPCError({ code: "FORBIDDEN", message: "Invalid catalogue share link" });
       return getStorefrontProducts();

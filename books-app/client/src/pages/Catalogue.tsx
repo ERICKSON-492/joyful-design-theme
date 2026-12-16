@@ -1,55 +1,615 @@
 import AppShell from "@/components/AppShell";
 import { trpc } from "@/lib/trpc";
 import { money } from "@/lib/bookData";
-import { ChevronLeft, ChevronRight, Clipboard, LockKeyhole, Maximize2, RefreshCw, Search, ShieldAlert, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Clipboard,
+  Edit3,
+  LockKeyhole,
+  Maximize2,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useMemo, useState } from "react";
 import { booksPath } from "@/paths";
 
 const PAGE_SIZE = 6;
+const copyText = async (text: string) => {
+  try {
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* Use the legacy fallback below. */
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  const copied = document.execCommand("copy");
+  document.body.removeChild(textarea);
+  return copied;
+};
+
+type Product = {
+  externalId: string;
+  name: string;
+  description: string | null;
+  category: string | null;
+  subcategory: string | null;
+  price: number;
+  salePrice: number | null;
+  stock: number;
+  active: boolean;
+  preorder: boolean;
+  images: string[];
+};
+type Form = {
+  name: string;
+  description: string;
+  category: string;
+  subcategory: string;
+  price: string;
+  salePrice: string;
+  stock: string;
+  active: boolean;
+  preorder: boolean;
+  images: string;
+};
+const formFrom = (product: Product): Form => ({
+  name: product.name,
+  description: product.description ?? "",
+  category: product.category ?? "",
+  subcategory: product.subcategory ?? "",
+  price: String(product.price),
+  salePrice: product.salePrice == null ? "" : String(product.salePrice),
+  stock: String(product.stock),
+  active: product.active,
+  preorder: product.preorder,
+  images: product.images.join("\n"),
+});
 
 export default function Catalogue() {
   const { user } = useAuth();
   const admin = user?.role === "admin";
-  const query = trpc.books.catalogue.useQuery(undefined, { enabled: admin, retry: false, refetchOnMount: "always", refetchOnWindowFocus: true, refetchInterval: 60_000 });
-  const shareQuery = trpc.books.catalogueShare.useQuery(undefined, { enabled: admin, retry: false });
+  const query = trpc.books.catalogue.useQuery(undefined, {
+    enabled: admin,
+    retry: false,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
+  });
+  const shareQuery = trpc.books.catalogueShare.useQuery(undefined, {
+    enabled: admin,
+    retry: false,
+  });
+  const updateProduct = trpc.books.updateProduct.useMutation({
+    onSuccess: () => {
+      setEditing(null);
+      query.refetch();
+    },
+  });
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All categories");
   const [page, setPage] = useState(0);
   const [zoom, setZoom] = useState(1);
-  const [copied, setCopied] = useState(false);
-  const [customerCopied, setCustomerCopied] = useState(false);
-  const products = query.data?.products ?? [];
-  const categories = useMemo(() => ["All categories", ...Array.from(new Set(products.map(product => product.category).filter((value): value is string => Boolean(value))))], [products]);
+  const [copied, setCopied] = useState("");
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [form, setForm] = useState<Form | null>(null);
+  const [copyError, setCopyError] = useState("");
+  const products = (query.data?.products ?? []) as Product[];
+  const categories = useMemo(
+    () => [
+      "All categories",
+      ...Array.from(
+        new Set(
+          products.map(p => p.category).filter((v): v is string => Boolean(v))
+        )
+      ),
+    ],
+    [products]
+  );
   const filtered = products.filter(product => {
     const term = search.trim().toLowerCase();
-    const matchesSearch = !term || [product.name, product.category, product.subcategory, product.description].some(value => value?.toLowerCase().includes(term));
-    return matchesSearch && (category === "All categories" || product.category === category);
+    return (
+      (!term ||
+        [
+          product.name,
+          product.category,
+          product.subcategory,
+          product.description,
+        ].some(value => value?.toLowerCase().includes(term))) &&
+      (category === "All categories" || product.category === category)
+    );
   });
-  const pages = Array.from({ length: Math.ceil(filtered.length / PAGE_SIZE) }, (_, index) => filtered.slice(index * PAGE_SIZE, index * PAGE_SIZE + PAGE_SIZE));
+  const pages = Array.from(
+    { length: Math.ceil(filtered.length / PAGE_SIZE) },
+    (_, index) =>
+      filtered.slice(index * PAGE_SIZE, index * PAGE_SIZE + PAGE_SIZE)
+  );
   const safePage = Math.min(page, Math.max(pages.length - 1, 0));
   const currentProducts = pages[safePage] ?? [];
+  const flash = (message: string) => {
+    setCopied(message);
+    window.setTimeout(() => setCopied(""), 2200);
+  };
   const copyLink = async () => {
-    await navigator.clipboard?.writeText(window.location.href);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+    setCopyError("");
+    if (await copyText(window.location.href)) flash("Admin link copied");
+    else
+      setCopyError(
+        "Clipboard access was blocked. Copy the address from your browser instead."
+      );
   };
   const copyCustomerLink = async () => {
-    const token = shareQuery.data?.token ?? (await shareQuery.refetch()).data?.token;
-    if (!token) return;
-    const requestedOrigin = new URLSearchParams(window.location.search).get("shareOrigin");
-    let shareOrigin = window.location.origin;
+    setCopyError("");
     try {
-      const parsed = requestedOrigin ? new URL(requestedOrigin) : null;
-      if (parsed && (parsed.protocol === "https:" || parsed.hostname === "localhost")) shareOrigin = parsed.origin;
-    } catch {
-      // Fall back to the current origin when an embed hint is invalid.
+      const token =
+        shareQuery.data?.token ?? (await shareQuery.refetch()).data?.token;
+      if (!token)
+        throw new Error("The customer-link token could not be generated.");
+      const requestedOrigin = new URLSearchParams(window.location.search).get(
+        "shareOrigin"
+      );
+      let origin = window.location.origin;
+      if (requestedOrigin) {
+        const parsed = new URL(requestedOrigin);
+        if (parsed.protocol === "https:" || parsed.hostname === "localhost")
+          origin = parsed.origin;
+      }
+      const ok = await copyText(
+        `${origin}${booksPath("catalogue/view")}?token=${encodeURIComponent(token)}`
+      );
+      if (!ok)
+        throw new Error(
+          "Clipboard access was blocked. Allow clipboard access or copy the link manually."
+        );
+      flash("Customer link copied");
+    } catch (error) {
+      setCopyError(
+        error instanceof Error
+          ? error.message
+          : "Could not create the customer link."
+      );
     }
-    await navigator.clipboard?.writeText(`${shareOrigin}${booksPath("catalogue/view")}?token=${token}`);
-    setCustomerCopied(true);
-    window.setTimeout(() => setCustomerCopied(false), 1800);
   };
-  const updateFilter = (setter: (value: string) => void, value: string) => { setter(value); setPage(0); };
+  const openEditor = (product: Product) => {
+    setEditing(product);
+    setForm(formFrom(product));
+  };
+  const saveProduct = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!editing || !form) return;
+    updateProduct.mutate({
+      externalId: editing.externalId,
+      name: form.name.trim(),
+      description: form.description.trim() || null,
+      category: form.category.trim() || null,
+      subcategory: form.subcategory.trim() || null,
+      price: Number(form.price) || 0,
+      salePrice: form.salePrice.trim() ? Number(form.salePrice) : null,
+      stock: Number(form.stock) || 0,
+      active: form.active,
+      preorder: form.preorder,
+      images: form.images
+        .split("\n")
+        .map(v => v.trim())
+        .filter(Boolean),
+    });
+  };
+  const field = (key: keyof Form, value: string | boolean) =>
+    setForm(current => (current ? { ...current, [key]: value } : current));
 
-  return <AppShell><div className="catalogue-protected" onContextMenu={event => event.preventDefault()}><div className="catalogue-heading"><div><div className="eyebrow">PRIVATE CATALOGUE / DOCUMENT VIEWER</div><h2>Ushanga Chronicles collection.</h2><p>Live storefront catalogue presented as a protected, paper-style document.</p></div><div className="catalogue-heading-actions"><button className="secondary-button" onClick={() => query.refetch()}><RefreshCw size={14} /> Refresh</button><button className="secondary-button" onClick={copyCustomerLink}><Clipboard size={14} /> {customerCopied ? "Customer link copied" : "Copy customer link"}</button><button className="primary-button" onClick={copyLink}><Clipboard size={14} /> {copied ? "Admin link copied" : "Copy admin link"}</button></div></div><div className="catalogue-security-note"><ShieldAlert size={16} /><span><strong>Private admin document.</strong> This view requires an authenticated admin account. Use the customer link to share a separate read-only view with a customer.</span></div>{!admin && <div className="data-note" style={{ marginBottom: 16 }}><LockKeyhole size={14} /> This catalogue is restricted to admin accounts. Sign in to access it.</div>}{query.error && <div className="data-note" style={{ marginBottom: 16 }}>Catalogue error: {query.error.message}</div>}{admin && <><div className="catalogue-controls"><div className="catalogue-control-group"><div className="text-input catalogue-search"><Search size={14} color="#b9a98f" /><input aria-label="Search catalogue" value={search} onChange={event => updateFilter(setSearch, event.target.value)} placeholder="Search products" /></div><select className="filter-select" value={category} onChange={event => updateFilter(setCategory, event.target.value)}>{categories.map(item => <option key={item}>{item}</option>)}</select></div><div className="catalogue-view-controls"><button className="viewer-icon-button" aria-label="Zoom out" onClick={() => setZoom(value => Math.max(.8, Number((value - .1).toFixed(1))))}><ZoomOut size={15} /></button><span>{Math.round(zoom * 100)}%</span><button className="viewer-icon-button" aria-label="Zoom in" onClick={() => setZoom(value => Math.min(1.3, Number((value + .1).toFixed(1))))}><ZoomIn size={15} /></button><button className="viewer-icon-button" aria-label="Reset zoom" onClick={() => setZoom(1)}><Maximize2 size={14} /></button></div></div><div className="catalogue-viewer"><div className="catalogue-viewer-bar"><span><LockKeyhole size={13} /> Ushanga Chronicles · Private catalogue</span><span>{filtered.length} products · live source</span></div><div className="catalogue-paper-stage"><div className="catalogue-paper" style={{ transform: `scale(${zoom})`, transformOrigin: "top center", marginBottom: `${(zoom - 1) * 760}px` }}><header className="catalogue-paper-header"><div><div className="catalogue-paper-kicker">USHANGA CHRONICLES</div><h3>Collection catalogue</h3><p>Handcrafted pieces · Nairobi, Kenya</p></div><div className="catalogue-paper-stamp">ADMIN<br />COPY</div></header><div className="catalogue-paper-rule" /><div className="catalogue-paper-meta"><span>Live edition · {new Date().toLocaleDateString("en-KE", { day: "2-digit", month: "long", year: "numeric" })}</span><span>Page {pages.length ? safePage + 1 : 0} of {pages.length || 0}</span></div><div className="catalogue-paper-grid">{currentProducts.length ? currentProducts.map(product => <article className="catalogue-paper-product" key={product.externalId}><div className="catalogue-paper-image">{product.images[0] ? <img src={product.images[0]} alt="" draggable={false} /> : <span>{product.name.slice(0, 1).toUpperCase()}</span>}<small>{product.active ? "AVAILABLE" : "HIDDEN"}</small></div><div className="catalogue-paper-product-copy"><div className="catalogue-paper-category">{product.category ?? "Uncategorised"}{product.subcategory ? ` · ${product.subcategory}` : ""}</div><h4>{product.name}</h4>{product.description && <p>{product.description}</p>}<div className="catalogue-paper-price"><strong>{money(product.salePrice ?? product.price)}</strong>{product.salePrice != null && product.price > product.salePrice && <del>{money(product.price)}</del>}<span>{product.preorder ? "Pre-order" : `${product.stock} in stock`}</span></div></div></article>) : <div className="catalogue-paper-empty"><strong>No matching products</strong><br />Upload products in the storefront or clear the filters.</div>}</div><footer className="catalogue-paper-footer"><span>One bead. A thousand stories.</span><span>USHANGA BOOKS · ADMIN COPY · LIVE</span></footer></div></div><div className="catalogue-viewer-bar catalogue-viewer-footer"><button className="viewer-page-button" disabled={safePage <= 0} onClick={() => setPage(value => Math.max(0, value - 1))}><ChevronLeft size={15} /> Previous</button><span>Page {pages.length ? safePage + 1 : 0} / {pages.length || 0}</span><button className="viewer-page-button" disabled={safePage >= pages.length - 1} onClick={() => setPage(value => Math.min(pages.length - 1, value + 1))}>Next <ChevronRight size={15} /></button></div></div><div className="catalogue-notice"><LockKeyhole size={14} /> Admin view is protected. Customer links open the separate read-only viewer.</div></>}</div></AppShell>;
+  return (
+    <AppShell>
+      <div
+        className="catalogue-protected"
+        onContextMenu={event => event.preventDefault()}
+      >
+        <div className="catalogue-heading">
+          <div>
+            <div className="eyebrow">PRIVATE CATALOGUE / DOCUMENT VIEWER</div>
+            <h2>Ushanga Chronicles collection.</h2>
+            <p>
+              Live storefront catalogue presented as a protected, paper-style
+              document.
+            </p>
+          </div>
+          <div className="catalogue-heading-actions">
+            <button
+              className="secondary-button"
+              onClick={() => query.refetch()}
+            >
+              <RefreshCw size={14} /> Refresh
+            </button>
+            <button className="secondary-button" onClick={copyCustomerLink}>
+              <Clipboard size={14} />{" "}
+              {copied === "Customer link copied"
+                ? copied
+                : "Copy customer link"}
+            </button>
+            <button className="primary-button" onClick={copyLink}>
+              <Clipboard size={14} />{" "}
+              {copied === "Admin link copied" ? copied : "Copy admin link"}
+            </button>
+          </div>
+        </div>
+        <div className="catalogue-security-note">
+          <ShieldAlert size={16} />
+          <span>
+            <strong>Private admin document.</strong> Edit the live storefront
+            product details below. Customer links remain read-only.
+          </span>
+        </div>
+        {!admin && (
+          <div className="data-note" style={{ marginBottom: 16 }}>
+            <LockKeyhole size={14} /> This catalogue is restricted to admin
+            accounts. Sign in to access it.
+          </div>
+        )}
+        {copyError && (
+          <div className="data-note" style={{ marginBottom: 16 }}>
+            {copyError}
+          </div>
+        )}
+        {query.error && (
+          <div className="data-note" style={{ marginBottom: 16 }}>
+            Catalogue error: {query.error.message}
+          </div>
+        )}
+        {admin && (
+          <>
+            <div className="catalogue-controls">
+              <div className="catalogue-control-group">
+                <div className="text-input catalogue-search">
+                  <Search size={14} color="#b9a98f" />
+                  <input
+                    aria-label="Search catalogue"
+                    value={search}
+                    onChange={event => {
+                      setSearch(event.target.value);
+                      setPage(0);
+                    }}
+                    placeholder="Search products"
+                  />
+                </div>
+                <select
+                  className="filter-select"
+                  value={category}
+                  onChange={event => {
+                    setCategory(event.target.value);
+                    setPage(0);
+                  }}
+                >
+                  {categories.map(item => (
+                    <option key={item}>{item}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="catalogue-view-controls">
+                <button
+                  className="viewer-icon-button"
+                  aria-label="Zoom out"
+                  onClick={() =>
+                    setZoom(value =>
+                      Math.max(0.8, Number((value - 0.1).toFixed(1)))
+                    )
+                  }
+                >
+                  <ZoomOut size={15} />
+                </button>
+                <span>{Math.round(zoom * 100)}%</span>
+                <button
+                  className="viewer-icon-button"
+                  aria-label="Zoom in"
+                  onClick={() =>
+                    setZoom(value =>
+                      Math.min(1.3, Number((value + 0.1).toFixed(1)))
+                    )
+                  }
+                >
+                  <ZoomIn size={15} />
+                </button>
+                <button
+                  className="viewer-icon-button"
+                  aria-label="Reset zoom"
+                  onClick={() => setZoom(1)}
+                >
+                  <Maximize2 size={14} />
+                </button>
+              </div>
+            </div>
+            <div className="catalogue-viewer">
+              <div className="catalogue-viewer-bar">
+                <span>
+                  <LockKeyhole size={13} /> Ushanga Chronicles · Private
+                  catalogue
+                </span>
+                <span>{filtered.length} products · live source</span>
+              </div>
+              <div className="catalogue-paper-stage">
+                <div
+                  className="catalogue-paper"
+                  style={{
+                    transform: `scale(${zoom})`,
+                    transformOrigin: "top center",
+                    marginBottom: `${(zoom - 1) * 760}px`,
+                  }}
+                >
+                  <header className="catalogue-paper-header">
+                    <div>
+                      <div className="catalogue-paper-kicker">
+                        USHANGA CHRONICLES
+                      </div>
+                      <h3>Collection catalogue</h3>
+                      <p>Handcrafted pieces · Nairobi, Kenya</p>
+                    </div>
+                    <div className="catalogue-paper-stamp">
+                      ADMIN
+                      <br />
+                      COPY
+                    </div>
+                  </header>
+                  <div className="catalogue-paper-rule" />
+                  <div className="catalogue-paper-meta">
+                    <span>
+                      Live edition ·{" "}
+                      {new Date().toLocaleDateString("en-KE", {
+                        day: "2-digit",
+                        month: "long",
+                        year: "numeric",
+                      })}
+                    </span>
+                    <span>
+                      Page {pages.length ? safePage + 1 : 0} of{" "}
+                      {pages.length || 0}
+                    </span>
+                  </div>
+                  <div className="catalogue-paper-grid">
+                    {currentProducts.length ? (
+                      currentProducts.map(product => (
+                        <article
+                          className="catalogue-paper-product"
+                          key={product.externalId}
+                        >
+                          <div className="catalogue-paper-image">
+                            {product.images[0] ? (
+                              <img
+                                src={product.images[0]}
+                                alt={product.name}
+                                draggable={false}
+                                onError={event => {
+                                  event.currentTarget.style.display = "none";
+                                }}
+                              />
+                            ) : (
+                              <span>
+                                {product.name.slice(0, 1).toUpperCase()}
+                              </span>
+                            )}
+                            <small>
+                              {product.active ? "AVAILABLE" : "HIDDEN"}
+                            </small>
+                          </div>
+                          <div className="catalogue-paper-product-copy">
+                            <div className="catalogue-paper-category">
+                              {product.category ?? "Uncategorised"}
+                              {product.subcategory
+                                ? ` · ${product.subcategory}`
+                                : ""}
+                            </div>
+                            <h4>{product.name}</h4>
+                            {product.description && (
+                              <p>{product.description}</p>
+                            )}
+                            <div className="catalogue-paper-price">
+                              <strong>
+                                {money(product.salePrice ?? product.price)}
+                              </strong>
+                              {product.salePrice != null &&
+                                product.price > product.salePrice && (
+                                  <del>{money(product.price)}</del>
+                                )}
+                              <span>
+                                {product.preorder
+                                  ? "Pre-order"
+                                  : `${product.stock} in stock`}
+                              </span>
+                            </div>
+                            <button
+                              className="secondary-button"
+                              onClick={() => openEditor(product)}
+                            >
+                              <Edit3 size={13} /> Edit product
+                            </button>
+                          </div>
+                        </article>
+                      ))
+                    ) : (
+                      <div className="catalogue-paper-empty">
+                        <strong>No matching products</strong>
+                        <br />
+                        Upload products in the storefront or clear the filters.
+                      </div>
+                    )}
+                  </div>
+                  <footer className="catalogue-paper-footer">
+                    <span>One bead. A thousand stories.</span>
+                    <span>USHANGA BOOKS · ADMIN COPY · LIVE</span>
+                  </footer>
+                </div>
+              </div>
+              <div className="catalogue-viewer-bar catalogue-viewer-footer">
+                <button
+                  className="viewer-page-button"
+                  disabled={safePage <= 0}
+                  onClick={() => setPage(value => Math.max(0, value - 1))}
+                >
+                  <ChevronLeft size={15} /> Previous
+                </button>
+                <span>
+                  Page {pages.length ? safePage + 1 : 0} / {pages.length || 0}
+                </span>
+                <button
+                  className="viewer-page-button"
+                  disabled={safePage >= pages.length - 1}
+                  onClick={() =>
+                    setPage(value => Math.min(pages.length - 1, value + 1))
+                  }
+                >
+                  Next <ChevronRight size={15} />
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+        {editing && form && (
+          <div className="catalogue-edit-overlay">
+            <form className="catalogue-edit-modal" onSubmit={saveProduct}>
+              <div className="catalogue-edit-header">
+                <div>
+                  <div className="eyebrow">EDIT LIVE PRODUCT</div>
+                  <h3>{editing.name}</h3>
+                </div>
+                <button
+                  type="button"
+                  className="viewer-icon-button"
+                  onClick={() => setEditing(null)}
+                  aria-label="Close editor"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <label>
+                Name
+                <input
+                  value={form.name}
+                  onChange={event => field("name", event.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                Description
+                <textarea
+                  value={form.description}
+                  onChange={event => field("description", event.target.value)}
+                  rows={3}
+                />
+              </label>
+              <div className="catalogue-edit-two">
+                <label>
+                  Category
+                  <input
+                    value={form.category}
+                    onChange={event => field("category", event.target.value)}
+                  />
+                </label>
+                <label>
+                  Subcategory
+                  <input
+                    value={form.subcategory}
+                    onChange={event => field("subcategory", event.target.value)}
+                  />
+                </label>
+              </div>
+              <div className="catalogue-edit-two">
+                <label>
+                  Price
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={form.price}
+                    onChange={event => field("price", event.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  Sale price
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={form.salePrice}
+                    onChange={event => field("salePrice", event.target.value)}
+                    placeholder="None"
+                  />
+                </label>
+              </div>
+              <div className="catalogue-edit-two">
+                <label>
+                  Stock
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={form.stock}
+                    onChange={event => field("stock", event.target.value)}
+                    required
+                  />
+                </label>
+                <label className="catalogue-check">
+                  <input
+                    type="checkbox"
+                    checked={form.active}
+                    onChange={event => field("active", event.target.checked)}
+                  />{" "}
+                  Active on storefront
+                </label>
+              </div>
+              <label className="catalogue-check">
+                <input
+                  type="checkbox"
+                  checked={form.preorder}
+                  onChange={event => field("preorder", event.target.checked)}
+                />{" "}
+                Pre-order
+              </label>
+              <label>
+                Image URLs{" "}
+                <span className="muted">one Cloudflare R2 URL per line</span>
+                <textarea
+                  value={form.images}
+                  onChange={event => field("images", event.target.value)}
+                  rows={4}
+                  placeholder="https://media.ushangachronicles.com/..."
+                />
+              </label>
+              {updateProduct.error && (
+                <div className="data-note">
+                  Save failed: {updateProduct.error.message}
+                </div>
+              )}
+              <div className="catalogue-edit-actions">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => setEditing(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="primary-button"
+                  disabled={updateProduct.isPending}
+                >
+                  {updateProduct.isPending ? "Saving…" : "Save product"}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </div>
+    </AppShell>
+  );
 }

@@ -99,6 +99,14 @@ async function procedure(name: string, input: any, req: Request) {
   if (name === 'books.storefront') return storefrontSummary()
   if (name === 'books.catalogue') return { products: await storefrontProducts() }
   if (name === 'books.catalogueShare') return { token: await catalogueToken() }
+  if (name === 'books.updateProduct') {
+    const images = Array.isArray(input?.images) ? input.images.filter((value: unknown): value is string => typeof value === 'string' && value.trim().length > 0).map((value: string) => value.trim()) : []
+    if (!input?.externalId || !String(input.name || '').trim()) throw new Error('Product ID and name are required')
+    const update = { name: String(input.name).trim(), description: input.description ? String(input.description).trim() : null, category: input.category ? String(input.category).trim() : null, subcategory: input.subcategory ? String(input.subcategory).trim() : null, price: number(input.price), sale_price: input.salePrice === null || input.salePrice === '' ? null : number(input.salePrice), stock: number(input.stock), is_active: input.active !== false, is_preorder: input.preorder === true, image_url: images[0] || null, image_urls: images, updated_at: new Date().toISOString() }
+    const { data, error } = await db.from('products').update(update).eq('id', input.externalId).select('id,name,description,category,subcategory,price,sale_price,stock,is_active,image_url,image_urls,is_preorder,updated_at').single()
+    if (error) throw error
+    return { externalId: String(data.id), name: data.name, description: data.description, category: data.category, subcategory: data.subcategory, price: number(data.price), salePrice: data.sale_price == null ? null : number(data.sale_price), stock: number(data.stock), active: data.is_active !== false, preorder: Boolean(data.is_preorder), images: Array.isArray(data.image_urls) ? data.image_urls : data.image_url ? [data.image_url] : [], updatedAt: data.updated_at }
+  }
   if (name === 'books.materials') {
     const { data, error } = await db.from('books_materials').select('*').order('updated_at', { ascending: false }); if (error) throw error
     const { data: history } = await db.from('books_material_price_history').select('*').order('effective_date', { ascending: false }); const { data: usage } = await db.from('books_material_usage').select('*').order('used_at', { ascending: false }).limit(50)
