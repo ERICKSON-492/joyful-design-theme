@@ -4,12 +4,12 @@ const supabaseUrl = Deno.env.get('SUPABASE_URL')!.replace(/\/$/, '')
 const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } })
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Content-Type': 'application/json',
 }
-const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: corsHeaders })
+const headersFor = (req: Request) => ({ ...corsHeaders, 'Access-Control-Allow-Origin': req.headers.get('origin') || 'https://ushangachronicles.com', 'Access-Control-Allow-Credentials': 'true' })
+const response = (body: unknown, req: Request, status = 200) => new Response(JSON.stringify(body), { status, headers: headersFor(req) })
 const number = (value: unknown) => Number.isFinite(Number(value)) ? Number(value) : 0
 
 async function userFromRequest(req: Request) {
@@ -119,7 +119,7 @@ async function procedure(name: string, input: any, req: Request) {
 }
 
 Deno.serve(async req => {
-  if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders })
+  if (req.method === 'OPTIONS') return new Response(null, { headers: headersFor(req) })
   try {
     const url = new URL(req.url)
     const rawInput = url.searchParams.get('input')
@@ -136,10 +136,10 @@ Deno.serve(async req => {
       const value = await procedure(String(call.path || ''), input, req)
       results.push({ result: { data: { json: value } } })
     }
-    return response(results.length === 1 ? results[0] : results)
+    return response(results.length === 1 ? results[0] : results, req)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     const code = /Authentication|required|Admin access|Invalid catalogue/.test(message) ? 401 : 500
-    return response({ error: { message } }, code)
+    return response({ error: { message } }, req, code)
   }
 })
