@@ -157,10 +157,11 @@ Deno.serve(async req => {
     const rawInput = url.searchParams.get('input')
     const parsed = rawInput ? JSON.parse(rawInput) : await req.json().catch(() => ({}))
     const procedurePath = url.pathname.split('/').pop() || ''
+    const procedurePaths = procedurePath.split(',')
     const calls = Array.isArray(parsed)
       ? parsed
       : parsed?.[0]
-        ? Object.values(parsed).map((call: any) => ({ path: procedurePath, input: call?.json ?? call }))
+        ? Object.values(parsed).map((call: any, index) => ({ path: procedurePaths[index] || procedurePath, input: call?.json ?? call }))
         : [{ path: procedurePath || url.searchParams.get('path') || parsed.path, input: parsed.input ?? parsed }]
     const results = []
     for (const call of calls) {
