@@ -8,16 +8,16 @@
   force = true
 
 [[redirects]]
-  from = "/books"
-  to = "https://ushangabooks-m4jy4icc.manus.space/books"
-  status = 200
-  force = true
+from = "/books"
+to = "/books/index.html"
+status = 200
+force = true
 
 [[redirects]]
-  from = "/books/*"
-  to = "https://ushangabooks-m4jy4icc.manus.space/books/:splat"
-  status = 200
-  force = true
+from = "/books/*"
+to = "/books/index.html"
+status = 200
+force = true
 
 [[redirects]]
   from = "/*"
