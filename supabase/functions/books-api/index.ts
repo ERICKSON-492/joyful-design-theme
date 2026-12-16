@@ -33,7 +33,10 @@ async function booksUser(req: Request) {
   return { ...user, id: user.id, email: user.email, name: metadata?.full_name || metadata?.name || user.email?.split('@')[0] || 'Admin', role: data ? 'admin' : 'user' }
 }
 async function catalogueToken() {
-  const secret = Deno.env.get('STORE_SYNC_SECRET') || ''
+  // Keep the share link working even if the optional sync secret was not added
+  // to the Edge Function. The service-role key is never returned to clients;
+  // it is only used as the HMAC signing key inside this function.
+  const secret = Deno.env.get('STORE_SYNC_SECRET') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
   if (!secret) return ''
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
   const bytes = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('ushanga-customer-catalogue-v1')))
