@@ -15,7 +15,7 @@ import Catalogue from "./pages/Catalogue";
 import CustomerCatalogue from "./pages/CustomerCatalogue";
 
 const embeddedRoute = new URLSearchParams(window.location.search).get("route");
-if (window.location.pathname === "/books/index.html" && embeddedRoute) {
+if ((window.location.pathname === "/books/index.html" || window.location.pathname === "/books/") && embeddedRoute) {
   const route = embeddedRoute.startsWith("/") ? embeddedRoute : `/${embeddedRoute}`;
   window.history.replaceState(null, "", `/books${route === "/" ? "/" : route}`);
 }
