@@ -17,6 +17,17 @@ const readyPromise = new Promise<void>(resolve => {
   resolveReady = resolve;
 });
 
+function readSameOriginSupabaseToken() {
+  try {
+    const raw = localStorage.getItem("sb-qokwavhqqqzjbmyshhfo-auth-token");
+    if (!raw) return null;
+    const session = JSON.parse(raw) as { access_token?: unknown };
+    return typeof session.access_token === "string" && session.access_token ? session.access_token : null;
+  } catch {
+    return null;
+  }
+}
+
 function isAllowedParentOrigin(origin: string) {
   return STOREFRONT_ORIGINS.has(origin) || LOCAL_ORIGINS.has(origin);
 }
@@ -40,6 +51,11 @@ function markReady() {
 
 export function setupStorefrontAuthRelay() {
   if (typeof window === "undefined") return;
+
+  // Direct /books/* routes are served by the Books bundle rather than the
+  // storefront iframe. Because both apps use the same origin and Supabase
+  // project, reuse the main site's persisted Supabase Auth session directly.
+  if (window.parent === window) accessToken = readSameOriginSupabaseToken();
 
   window.addEventListener("message", event => {
     if (event.source !== window.parent || !isAllowedParentOrigin(event.origin)) return;
@@ -69,13 +85,22 @@ export function isUsingStorefrontAuth() {
 }
 
 export function requestStorefrontLogin() {
-  if (typeof window === "undefined" || window.parent === window) return false;
+  if (typeof window === "undefined") return false;
+  if (window.parent === window) {
+    window.location.assign("/auth?return_to=%2Fbooks%2F");
+    return true;
+  }
   window.parent.postMessage({ type: "ushanga-books:login" }, parentOrigin());
   return true;
 }
 
 export function requestStorefrontLogout() {
-  if (typeof window === "undefined" || window.parent === window) return false;
+  if (typeof window === "undefined") return false;
+  if (window.parent === window) {
+    try { localStorage.removeItem("sb-qokwavhqqqzjbmyshhfo-auth-token"); } catch {}
+    accessToken = null;
+    return true;
+  }
   window.parent.postMessage({ type: "ushanga-books:logout" }, parentOrigin());
   return true;
 }
