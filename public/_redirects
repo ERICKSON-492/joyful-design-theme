@@ -1,0 +1,2 @@
+/books /books/index.html 200
+/books/* /books/index.html 200
