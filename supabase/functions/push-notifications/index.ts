@@ -128,6 +128,11 @@ Deno.serve(async (req) => {
     return json({ error: 'Unknown push action' }, 400)
   } catch (error) {
     console.error('push-notifications error', error)
-    return json({ error: error instanceof Error ? error.message : 'Push notification failed' }, 500)
+    const message = error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String((error as { message?: unknown }).message)
+        : String(error || 'Push notification failed')
+    return json({ error: message.slice(0, 500) }, 500)
   }
 })
