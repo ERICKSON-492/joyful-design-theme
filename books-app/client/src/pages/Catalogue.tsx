@@ -11,13 +11,16 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
+  Upload,
+  Loader2,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useMemo, useState } from "react";
-import { booksPath } from "@/paths";
+import { booksApiPath, booksPath } from "@/paths";
+import { getStorefrontAccessToken } from "@/storefrontAuth";
 
 const PAGE_SIZE = 6;
 const copyText = async (text: string) => {
@@ -99,14 +102,23 @@ export default function Catalogue() {
       query.refetch();
     },
   });
+  const createProduct = trpc.books.createProduct.useMutation({
+    onSuccess: () => {
+      setCreating(false);
+      setForm(null);
+      query.refetch();
+    },
+  });
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All categories");
   const [page, setPage] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [copied, setCopied] = useState("");
   const [editing, setEditing] = useState<Product | null>(null);
+  const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<Form | null>(null);
   const [copyError, setCopyError] = useState("");
+  const [uploading, setUploading] = useState(false);
   const products = (query.data?.products ?? []) as Product[];
   const categories = useMemo(
     () => [
@@ -184,14 +196,88 @@ export default function Catalogue() {
     }
   };
   const openEditor = (product: Product) => {
+    setCreating(false);
     setEditing(product);
     setForm(formFrom(product));
   };
+  const openNewProduct = () => {
+    setEditing(null);
+    setCreating(true);
+    setForm({
+      name: "",
+      description: "",
+      category: "",
+      subcategory: "",
+      price: "0",
+      salePrice: "",
+      stock: "0",
+      active: true,
+      preorder: false,
+      images: "",
+    });
+  };
+  const uploadImage = async (file: File) => {
+    setUploading(true);
+    try {
+      const token = getStorefrontAccessToken();
+      if (!token)
+        throw new Error(
+          "Your admin session is not ready. Sign in again and retry."
+        );
+      const signedResponse = await fetch(
+        `${booksApiPath("trpc")}/books.catalogueUpload`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            input: {
+              filename: file.name,
+              contentType: file.type,
+              size: file.size,
+            },
+          }),
+        }
+      );
+      const signedBody = await signedResponse.json();
+      const upload = signedBody?.result?.data?.json;
+      if (!signedResponse.ok || !upload?.uploadUrl)
+        throw new Error(
+          signedBody?.error?.message || "Could not prepare the R2 upload"
+        );
+      const putResponse = await fetch(upload.uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Type": file.type,
+          "Cache-Control": "public, max-age=31536000, immutable",
+        },
+        body: file,
+      });
+      if (!putResponse.ok) throw new Error("Cloudflare R2 upload failed");
+      setForm(current =>
+        current
+          ? {
+              ...current,
+              images: current.images
+                ? `${current.images}\n${upload.publicUrl}`
+                : upload.publicUrl,
+            }
+          : current
+      );
+    } catch (error) {
+      setCopyError(
+        error instanceof Error ? error.message : "Image upload failed"
+      );
+    } finally {
+      setUploading(false);
+    }
+  };
   const saveProduct = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!editing || !form) return;
-    updateProduct.mutate({
-      externalId: editing.externalId,
+    if ((!editing && !creating) || !form) return;
+    const payload = {
       name: form.name.trim(),
       description: form.description.trim() || null,
       category: form.category.trim() || null,
@@ -205,7 +291,10 @@ export default function Catalogue() {
         .split("\n")
         .map(v => v.trim())
         .filter(Boolean),
-    });
+    };
+    if (creating) createProduct.mutate(payload);
+    else if (editing)
+      updateProduct.mutate({ ...payload, externalId: editing.externalId });
   };
   const field = (key: keyof Form, value: string | boolean) =>
     setForm(current => (current ? { ...current, [key]: value } : current));
@@ -241,6 +330,9 @@ export default function Catalogue() {
             <button className="primary-button" onClick={copyLink}>
               <Clipboard size={14} />{" "}
               {copied === "Admin link copied" ? copied : "Copy admin link"}
+            </button>
+            <button className="primary-button" onClick={openNewProduct}>
+              <Upload size={14} /> Add product
             </button>
           </div>
         </div>
@@ -473,18 +565,23 @@ export default function Catalogue() {
             </div>
           </>
         )}
-        {editing && form && (
+        {(editing || creating) && form && (
           <div className="catalogue-edit-overlay">
             <form className="catalogue-edit-modal" onSubmit={saveProduct}>
               <div className="catalogue-edit-header">
                 <div>
-                  <div className="eyebrow">EDIT LIVE PRODUCT</div>
-                  <h3>{editing.name}</h3>
+                  <div className="eyebrow">
+                    {creating ? "ADD LIVE PRODUCT" : "EDIT LIVE PRODUCT"}
+                  </div>
+                  <h3>{creating ? "New catalogue product" : editing?.name}</h3>
                 </div>
                 <button
                   type="button"
                   className="viewer-icon-button"
-                  onClick={() => setEditing(null)}
+                  onClick={() => {
+                    setEditing(null);
+                    setCreating(false);
+                  }}
                   aria-label="Close editor"
                 >
                   <X size={16} />
@@ -584,26 +681,56 @@ export default function Catalogue() {
                   rows={4}
                   placeholder="https://media.ushangachronicles.com/..."
                 />
+                <span className="catalogue-upload-row">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploading}
+                    onChange={event => {
+                      const file = event.target.files?.[0];
+                      if (file) void uploadImage(file);
+                      event.currentTarget.value = "";
+                    }}
+                  />
+                  {uploading && (
+                    <span className="muted">
+                      <Loader2 size={13} className="catalogue-spin" /> Uploading
+                      to Cloudflare R2…
+                    </span>
+                  )}
+                </span>
               </label>
-              {updateProduct.error && (
+              {(updateProduct.error || createProduct.error) && (
                 <div className="data-note">
-                  Save failed: {updateProduct.error.message}
+                  Save failed:{" "}
+                  {(updateProduct.error || createProduct.error)?.message}
                 </div>
               )}
               <div className="catalogue-edit-actions">
                 <button
                   type="button"
                   className="secondary-button"
-                  onClick={() => setEditing(null)}
+                  onClick={() => {
+                    setEditing(null);
+                    setCreating(false);
+                  }}
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   className="primary-button"
-                  disabled={updateProduct.isPending}
+                  disabled={
+                    updateProduct.isPending ||
+                    createProduct.isPending ||
+                    uploading
+                  }
                 >
-                  {updateProduct.isPending ? "Saving…" : "Save product"}
+                  {updateProduct.isPending || createProduct.isPending
+                    ? "Saving…"
+                    : creating
+                      ? "Add product"
+                      : "Save product"}
                 </button>
               </div>
             </form>

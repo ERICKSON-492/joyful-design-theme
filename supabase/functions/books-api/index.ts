@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { AwsClient } from 'npm:aws4fetch@1.0.20'
 
 const supabaseUrl = Deno.env.get('SUPABASE_URL')!.replace(/\/$/, '')
 const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -51,6 +52,28 @@ async function storefrontProducts() {
     return { externalId: String(product.id), name: String(product.name || ''), description: product.description ?? null, category: product.category ?? null, subcategory: product.subcategory ?? null, price: number(product.price), salePrice: product.sale_price == null ? null : number(product.sale_price), stock: number(product.stock), active: product.is_active !== false, preorder: Boolean(product.is_preorder), images, updatedAt: product.updated_at ?? null }
   })
 }
+function r2Config() {
+  const accountId = Deno.env.get('R2_ACCOUNT_ID') || ''
+  const accessKeyId = Deno.env.get('R2_ACCESS_KEY_ID') || ''
+  const secretAccessKey = Deno.env.get('R2_SECRET_ACCESS_KEY') || ''
+  const bucket = Deno.env.get('R2_BUCKET_NAME') || 'ushanga'
+  const publicBase = (Deno.env.get('R2_PUBLIC_BASE_URL') || Deno.env.get('VITE_R2_PUBLIC_BASE_URL') || 'https://media.ushangachronicles.com').replace(/\/+$/, '')
+  if (!accountId || !accessKeyId || !secretAccessKey) throw new Error('R2 upload is not configured on the Books API')
+  return { accountId, accessKeyId, secretAccessKey, bucket, publicBase }
+}
+async function r2UploadUrl(input: any) {
+  const { accountId, accessKeyId, secretAccessKey, bucket, publicBase } = r2Config()
+  const contentType = typeof input?.contentType === 'string' && input.contentType.startsWith('image/') ? input.contentType : ''
+  const size = Number(input?.size)
+  if (!contentType || !Number.isFinite(size) || size <= 0 || size > 12 * 1024 * 1024) throw new Error('Upload must be an image smaller than 12 MB')
+  const original = String(input.filename || 'image').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'image'
+  const extension = original.includes('.') ? original.slice(original.lastIndexOf('.')) : '.jpg'
+  const key = `product-images/${crypto.randomUUID()}${extension}`
+  const endpoint = `https://${accountId}.r2.cloudflarestorage.com/${bucket}/${key}`
+  const aws = new AwsClient({ accessKeyId, secretAccessKey, service: 's3', region: 'auto' })
+  const signed = await aws.sign(endpoint, { method: 'PUT', headers: { 'Content-Type': contentType, 'Cache-Control': 'public, max-age=31536000, immutable' }, aws: { signQuery: true } })
+  return { uploadUrl: signed.url, key, publicUrl: `${publicBase}/${key.split('/').map(encodeURIComponent).join('/')}` }
+}
 async function storefrontSummary() {
   const [products, orders, custom] = await Promise.all([
     db.from('products').select('id,name,category,stock,is_active').order('name').limit(1000),
@@ -102,6 +125,14 @@ async function procedure(name: string, input: any, req: Request) {
   if (name === 'books.storefront') return storefrontSummary()
   if (name === 'books.catalogue') return { products: await storefrontProducts() }
   if (name === 'books.catalogueShare') return { token: await catalogueToken() }
+  if (name === 'books.catalogueUpload') return r2UploadUrl(input)
+  if (name === 'books.createProduct') {
+    const images = Array.isArray(input?.images) ? input.images.filter((value: unknown): value is string => typeof value === 'string' && value.trim()).map((value: string) => value.trim()) : []
+    if (!String(input?.name || '').trim()) throw new Error('Product name is required')
+    const { data, error } = await db.from('products').insert({ name: String(input.name).trim(), description: input.description ? String(input.description).trim() : null, category: input.category ? String(input.category).trim() : null, subcategory: input.subcategory ? String(input.subcategory).trim() : null, price: number(input.price), sale_price: input.salePrice === null || input.salePrice === '' ? null : number(input.salePrice), stock: number(input.stock), is_active: input.active !== false, is_preorder: input.preorder === true, image_url: images[0] || null, image_urls: images }).select('id,name,description,category,subcategory,price,sale_price,stock,is_active,image_url,image_urls,is_preorder,updated_at').single()
+    if (error) throw error
+    return { externalId: String(data.id), name: data.name, description: data.description, category: data.category, subcategory: data.subcategory, price: number(data.price), salePrice: data.sale_price == null ? null : number(data.sale_price), stock: number(data.stock), active: data.is_active !== false, preorder: Boolean(data.is_preorder), images: Array.isArray(data.image_urls) ? data.image_urls : data.image_url ? [data.image_url] : [], updatedAt: data.updated_at }
+  }
   if (name === 'books.updateProduct') {
     const images = Array.isArray(input?.images) ? input.images.filter((value: unknown): value is string => typeof value === 'string' && value.trim().length > 0).map((value: string) => value.trim()) : []
     if (!input?.externalId || !String(input.name || '').trim()) throw new Error('Product ID and name are required')
