@@ -326,9 +326,11 @@ export default function Catalogue() {
               <Clipboard size={14} />{" "}
               {copied === "Admin link copied" ? copied : "Copy admin link"}
             </button>
-            <button className="primary-button" onClick={openNewProduct}>
-              <Upload size={14} /> Add product
-            </button>
+            {admin && (
+              <button className="primary-button" onClick={openNewProduct}>
+                <Upload size={14} /> Add product
+              </button>
+            )}
           </div>
         </div>
         <div className="catalogue-security-note">
@@ -341,7 +343,8 @@ export default function Catalogue() {
         {!admin && (
           <div className="data-note" style={{ marginBottom: 16 }}>
             <LockKeyhole size={14} /> This catalogue is restricted to admin
-            accounts. Sign in to access it.
+            accounts. Use <strong>Admin sign in</strong> above before creating
+            or editing products.
           </div>
         )}
         {copyError && (
