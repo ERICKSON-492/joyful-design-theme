@@ -22,7 +22,7 @@ import { useMemo, useState } from "react";
 import { booksApiPath, booksPath } from "@/paths";
 import { getStorefrontAccessToken } from "@/storefrontAuth";
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 12;
 const copyText = async (text: string) => {
   try {
     if (navigator.clipboard) {
