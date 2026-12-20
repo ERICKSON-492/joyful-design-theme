@@ -35,6 +35,17 @@ Deno.serve(async (req) => {
   if (!path || !path.startsWith('/')) return new Response(JSON.stringify({ error: 'Invalid path' }), { status: 400, headers: corsHeaders })
   const sessionKey = String(body.sessionKey)
 
+  const insertPageView = async () => {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const { data: latest } = await db.from('analytics_page_views').select('id').order('id', { ascending: false }).limit(1).maybeSingle()
+      const nextId = Number(latest?.id || 0) + 1
+      const { error } = await db.from('analytics_page_views').insert({ id: nextId, session_key: sessionKey, path, duration_seconds: 0 })
+      if (!error) return null
+      if (!String(error.message || '').toLowerCase().includes('duplicate key')) return error
+    }
+    return new Error('Unable to allocate analytics page-view id')
+  }
+
   if (body.eventType === 'engagement') {
     const duration = Math.max(0, Math.min(1800, Number(body.durationSeconds) || 0))
     if (duration > 0) {
@@ -60,7 +71,7 @@ Deno.serve(async (req) => {
     last_seen_at: new Date().toISOString(),
   }, { onConflict: 'session_key' })
   if (sessionError) return new Response(JSON.stringify({ error: sessionError.message }), { status: 500, headers: corsHeaders })
-  const { error: viewError } = await db.from('analytics_page_views').insert({ session_key: sessionKey, path, duration_seconds: 0 })
+  const viewError = await insertPageView()
   if (viewError) return new Response(JSON.stringify({ error: viewError.message }), { status: 500, headers: corsHeaders })
   return new Response(null, { status: 204, headers: corsHeaders })
 })
