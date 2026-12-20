@@ -141,6 +141,19 @@ export default function Catalogue() {
     ],
     [products]
   );
+  const productCategories = categories.filter(item => item !== "All categories");
+  const subcategories = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          products
+            .filter(product => !form?.category || product.category === form.category)
+            .map(product => product.subcategory)
+            .filter((value): value is string => Boolean(value))
+        )
+      ),
+    [products, form?.category]
+  );
   const filtered = products.filter(product => {
     const term = search.trim().toLowerCase();
     return (
@@ -627,17 +640,31 @@ export default function Catalogue() {
               <div className="catalogue-edit-two">
                 <label>
                   Category
-                  <input
+                  <select
                     value={form.category}
                     onChange={event => field("category", event.target.value)}
-                  />
+                  >
+                    <option value="">Select category</option>
+                    {productCategories.map(item => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label>
                   Subcategory
-                  <input
+                  <select
                     value={form.subcategory}
                     onChange={event => field("subcategory", event.target.value)}
-                  />
+                  >
+                    <option value="">Select subcategory</option>
+                    {Array.from(new Set([...subcategories, form.subcategory].filter(Boolean))).map(item => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
                 </label>
               </div>
               <div className="catalogue-edit-two">
