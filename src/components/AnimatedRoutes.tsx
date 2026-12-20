@@ -28,6 +28,7 @@ const AdminNairobiAreas = lazy(() => import('../pages/AdminNairobiAreas'))
 const AdminCustomOrders = lazy(() => import('../pages/AdminCustomOrders'))
 const AdminUsers = lazy(() => import('../pages/AdminUsers'))
 const AdminLogins = lazy(() => import('../pages/AdminLogins'))
+const AdminAccess = lazy(() => import('../pages/AdminAccess'))
 const AdminAnalytics = lazy(() => import('../pages/AdminAnalytics'))
 const AdminPayments = lazy(() => import('../pages/AdminPayments'))
 const AdminReviews = lazy(() => import('../pages/AdminReviews'))
@@ -85,6 +86,7 @@ export function AnimatedRoutes() {
             <Route path="custom-orders" element={<AdminCustomOrders />} />
             <Route path="customers" element={<AdminUsers />} />
             <Route path="logins" element={<AdminLogins />} />
+            <Route path="access" element={<AdminAccess />} />
             <Route path="analytics" element={<AdminAnalytics />} />
             <Route path="payments" element={<AdminPayments />} />
             <Route path="reviews" element={<AdminReviews />} />
