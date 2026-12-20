@@ -130,6 +130,29 @@ async function procedure(name: string, input: any, req: Request) {
   if (name === 'books.storefront') return storefrontSummary()
   if (name === 'books.catalogue') return { products: await storefrontProducts() }
   if (name === 'books.catalogueShare') return { token: (await catalogueTokens()).short }
+  if (name === 'books.recordSale') {
+    const productId = String(input?.productExternalId || '').trim()
+    const quantity = Math.floor(Number(input?.quantity))
+    if (!productId || !Number.isFinite(quantity) || quantity < 1) throw new Error('Select a product and enter a valid quantity')
+    const productResult = await db.from('products').select('id,name,price,sale_price,stock').eq('id', productId).single()
+    if (productResult.error) throw productResult.error
+    const product = productResult.data
+    const stock = number(product.stock)
+    if (quantity > stock) throw new Error(`Only ${stock} unit${stock === 1 ? '' : 's'} available for ${product.name}`)
+    const unitPrice = Number.isFinite(Number(input.unitPrice)) && Number(input.unitPrice) >= 0 ? Number(input.unitPrice) : number(product.sale_price ?? product.price)
+    const totalAmount = Math.round(unitPrice * quantity * 100) / 100
+    const nextStock = stock - quantity
+    const updated = await db.from('products').update({ stock: nextStock, updated_at: new Date().toISOString() }).eq('id', productId).gte('stock', quantity).select('id,stock').single()
+    if (updated.error) throw updated.error
+    const customerName = String(input.customerName || 'Books direct sale').trim().slice(0, 120) || 'Books direct sale'
+    const phone = String(input.phone || 'BOOKS-DIRECT').trim().slice(0, 40) || 'BOOKS-DIRECT'
+    const order = await db.from('orders').insert({ phone, customer_name: customerName, email: input.email ? String(input.email).trim().slice(0, 180) : null, total_amount: totalAmount, status: 'paid', items: [{ id: String(product.id), name: product.name, price: unitPrice, quantity }], shipping_address: { source: 'books-direct-sale', note: String(input.note || '').trim().slice(0, 500) }, shipping_method: 'Books direct sale', shipping_cost: 0, stock_decremented: true }).select('id,customer_name,total_amount,status,created_at').single()
+    if (order.error) {
+      await db.from('products').update({ stock, updated_at: new Date().toISOString() }).eq('id', productId)
+      throw order.error
+    }
+    return { orderId: String(order.data.id), productName: product.name, quantity, totalAmount, remainingStock: nextStock, status: order.data.status }
+  }
   if (name === 'books.catalogueUpload') return r2UploadUrl(input)
   if (name === 'books.createProduct') {
     const images = Array.isArray(input?.images) ? input.images.filter((value: unknown): value is string => typeof value === 'string' && value.trim()).map((value: string) => value.trim()) : []
