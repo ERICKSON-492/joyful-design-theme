@@ -616,9 +616,12 @@ export default function Catalogue() {
               <label>
                 Description
                 <textarea
+                  aria-label="Product description"
                   value={form.description}
                   onChange={event => field("description", event.target.value)}
-                  rows={3}
+                  rows={8}
+                  placeholder="Paste the complete product description here…"
+                  spellCheck
                 />
               </label>
               <div className="catalogue-edit-two">
