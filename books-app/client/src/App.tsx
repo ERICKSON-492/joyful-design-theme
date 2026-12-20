@@ -17,7 +17,9 @@ import CustomerCatalogue from "./pages/CustomerCatalogue";
 const embeddedRoute = new URLSearchParams(window.location.search).get("route");
 if ((window.location.pathname === "/books/index.html" || window.location.pathname === "/books/") && embeddedRoute) {
   const route = embeddedRoute.startsWith("/") ? embeddedRoute : `/${embeddedRoute}`;
-  window.history.replaceState(null, "", `/books${route === "/" ? "/" : route}`);
+  const token = new URLSearchParams(window.location.search).get("token");
+  const query = token ? `?token=${encodeURIComponent(token)}` : "";
+  window.history.replaceState(null, "", `/books${route === "/" ? "/" : route}${query}`);
 }
 
 function Router() {

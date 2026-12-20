@@ -211,7 +211,7 @@ Deno.serve(async req => {
       const value = await procedure(String(call.path || ''), input, req)
       results.push({ result: { data: { json: value } } })
     }
-    return response(results.length === 1 ? results[0] : results, req)
+    return response(results, req)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     const code = /Authentication|required|Admin access|Invalid catalogue/.test(message) ? 401 : 500
