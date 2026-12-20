@@ -88,7 +88,8 @@ async function storefrontSummary() {
   if (orders.error) throw orders.error
   if (custom.error) throw custom.error
   const rows = orders.data || []
-  return { configured: true, connected: true, error: null, productCount: products.data?.length || 0, orderCount: rows.length, customOrderCount: custom.data?.length || 0, revenue: rows.reduce((sum, row) => sum + number(row.total_amount), 0), products: (products.data || []).map(row => ({ externalId: String(row.id), name: row.name, category: row.category, stock: number(row.stock), active: row.is_active !== false })), recentOrders: rows.slice(0, 6).map(row => ({ externalId: String(row.id), customerName: row.customer_name, customerEmail: row.email, customerPhone: row.phone, totalAmount: number(row.total_amount), status: row.status || 'unknown', orderDate: row.created_at })), lastOrderAt: rows[0]?.created_at || null }
+  const mappedOrders = rows.map(row => ({ externalId: String(row.id), customerName: row.customer_name, customerEmail: row.email, customerPhone: row.phone, totalAmount: number(row.total_amount), status: row.status || 'unknown', orderDate: row.created_at }))
+  return { configured: true, connected: true, error: null, productCount: products.data?.length || 0, orderCount: rows.length, customOrderCount: custom.data?.length || 0, revenue: rows.reduce((sum, row) => sum + number(row.total_amount), 0), products: (products.data || []).map(row => ({ externalId: String(row.id), name: row.name, category: row.category, stock: number(row.stock), active: row.is_active !== false })), orders: mappedOrders, recentOrders: mappedOrders.slice(0, 6), lastOrderAt: rows[0]?.created_at || null }
 }
 async function dashboard(input: { from?: string; to?: string } | undefined) {
   const from = input?.from || null
