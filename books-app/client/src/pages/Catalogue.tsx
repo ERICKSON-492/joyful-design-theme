@@ -112,6 +112,13 @@ export default function Catalogue() {
       query.refetch();
     },
   });
+  const deleteProduct = trpc.books.deleteProduct.useMutation({
+    onSuccess: () => {
+      setEditing(null);
+      setForm(null);
+      query.refetch();
+    },
+  });
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All categories");
   const [page, setPage] = useState(0);
@@ -290,6 +297,16 @@ export default function Catalogue() {
     if (creating) createProduct.mutate(payload);
     else if (editing)
       updateProduct.mutate({ ...payload, externalId: editing.externalId });
+  };
+  const removeProduct = () => {
+    if (!editing) return;
+    if (
+      !window.confirm(
+        `Delete “${editing.name}” permanently? This cannot be undone.`
+      )
+    )
+      return;
+    deleteProduct.mutate({ externalId: editing.externalId });
   };
   const field = (key: keyof Form, value: string | boolean) =>
     setForm(current => (current ? { ...current, [key]: value } : current));
@@ -713,13 +730,28 @@ export default function Catalogue() {
                   )}
                 </span>
               </label>
-              {(updateProduct.error || createProduct.error) && (
+              {(updateProduct.error || createProduct.error || deleteProduct.error) && (
                 <div className="data-note">
                   Save failed:{" "}
-                  {(updateProduct.error || createProduct.error)?.message}
+                  {(
+                    updateProduct.error ||
+                    createProduct.error ||
+                    deleteProduct.error
+                  )?.message}
                 </div>
               )}
               <div className="catalogue-edit-actions">
+                {editing && (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    style={{ color: "#a33d2f", borderColor: "#d7a59e" }}
+                    onClick={removeProduct}
+                    disabled={deleteProduct.isPending}
+                  >
+                    {deleteProduct.isPending ? "Deleting…" : "Delete product"}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="secondary-button"
@@ -736,6 +768,7 @@ export default function Catalogue() {
                   disabled={
                     updateProduct.isPending ||
                     createProduct.isPending ||
+                    deleteProduct.isPending ||
                     uploading
                   }
                 >

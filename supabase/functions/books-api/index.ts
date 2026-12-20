@@ -176,6 +176,13 @@ async function procedure(name: string, input: any, req: Request) {
     if (error) throw error
     return { externalId: String(data.id), name: data.name, description: data.description, category: data.category, subcategory: data.subcategory, price: number(data.price), salePrice: data.sale_price == null ? null : number(data.sale_price), stock: number(data.stock), minimumOrderQuantity: Math.max(1, Math.floor(number(data.minimum_order_quantity) || 1)), active: data.is_active !== false, preorder: Boolean(data.is_preorder), images: Array.isArray(data.image_urls) ? data.image_urls : data.image_url ? [data.image_url] : [], updatedAt: data.updated_at }
   }
+  if (name === 'books.deleteProduct') {
+    const externalId = String(input?.externalId || '').trim()
+    if (!externalId) throw new Error('Product ID is required')
+    const { error } = await db.from('products').delete().eq('id', externalId)
+    if (error) throw new Error(`Could not delete product: ${error.message}`)
+    return { externalId, deleted: true }
+  }
   if (name === 'books.materials') {
     const { data, error } = await db.from('books_materials').select('*').order('updated_at', { ascending: false }); if (error) throw error
     const { data: history } = await db.from('books_material_price_history').select('*').order('effective_date', { ascending: false }); const { data: usage } = await db.from('books_material_usage').select('*').order('used_at', { ascending: false }).limit(50)
