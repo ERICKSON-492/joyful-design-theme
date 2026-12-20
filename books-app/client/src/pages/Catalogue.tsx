@@ -533,6 +533,9 @@ export default function Catalogue() {
                                   : `${product.stock} in stock`}
                               </span>
                             </div>
+                            <small className="catalogue-moq">
+                              MOQ: {product.minimumOrderQuantity || 1}
+                            </small>
                             <button
                               className="secondary-button"
                               onClick={() => openEditor(product)}

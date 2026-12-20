@@ -199,6 +199,7 @@ button { cursor: pointer; }
 .catalogue-paper-price strong { color: #413126; font: 700 14px Georgia, serif; }
 .catalogue-paper-price del { color: #a18e78; font-size: 9px; }
 .catalogue-paper-price span { margin-left: auto; color: #63806a; font-size: 9px; font-weight: 800; }
+.catalogue-moq { display: block; margin-top: 6px; color: #8b775e; font-size: 9px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
 .catalogue-paper-footer { margin-top: 28px; padding-top: 12px; border-top: 1px solid #decfae; font-size: 9px; letter-spacing: .05em; text-transform: uppercase; }
 .catalogue-paper-empty { grid-column: 1/-1; padding: 45px 20px; border: 1px dashed #decfae; color: #806f5a; text-align: center; font-size: 12px; line-height: 1.6; }
 .catalogue-viewer-footer { align-items: center; border-top: 1px solid #49382e; }
