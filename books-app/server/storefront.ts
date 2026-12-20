@@ -109,7 +109,9 @@ export function getCatalogueShareToken() {
 
 export function isValidCatalogueShareToken(token: string) {
   const expected = getCatalogueShareToken();
-  return Boolean(expected && token.length === expected.length && crypto.timingSafeEqual(Buffer.from(token), Buffer.from(expected)));
+  if (!expected || (token.length !== expected.length && token.length !== 32)) return false;
+  const candidate = token.length === 32 ? expected.slice(0, 32) : expected;
+  return crypto.timingSafeEqual(Buffer.from(token), Buffer.from(candidate));
 }
 
 async function readTable<T>(config: { url: string; key: string }, table: string, params: Record<string, string>) {

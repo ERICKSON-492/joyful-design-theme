@@ -43,6 +43,10 @@ async function catalogueToken() {
   const bytes = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('ushanga-customer-catalogue-v1')))
   return [...bytes].map(value => value.toString(16).padStart(2, '0')).join('')
 }
+async function catalogueTokens() {
+  const full = await catalogueToken()
+  return { full, short: full.slice(0, 32) }
+}
 async function storefrontProducts() {
   const { data, error } = await db.from('products').select('id,name,description,category,subcategory,price,sale_price,stock,is_active,image_url,image_urls,is_preorder,updated_at').order('category').order('name').limit(5000)
   if (error) throw error
@@ -116,15 +120,15 @@ async function procedure(name: string, input: any, req: Request) {
   if (name === 'auth.me') return await booksUser(req)
   if (name === 'auth.logout') return { success: true }
   if (name === 'books.customerCatalogue' || name === 'catalogue.getShared') {
-    const token = await catalogueToken()
-    if (!token || input?.token !== token) throw new Error('Invalid catalogue share link')
+    const tokens = await catalogueTokens()
+    if (!tokens.full || (input?.token !== tokens.full && input?.token !== tokens.short)) throw new Error('Invalid catalogue share link')
     return { configured: true, connected: true, error: null, products: await storefrontProducts() }
   }
   await requireAdmin(req)
   if (name === 'books.dashboard') return dashboard(input)
   if (name === 'books.storefront') return storefrontSummary()
   if (name === 'books.catalogue') return { products: await storefrontProducts() }
-  if (name === 'books.catalogueShare') return { token: await catalogueToken() }
+  if (name === 'books.catalogueShare') return { token: (await catalogueTokens()).short }
   if (name === 'books.catalogueUpload') return r2UploadUrl(input)
   if (name === 'books.createProduct') {
     const images = Array.isArray(input?.images) ? input.images.filter((value: unknown): value is string => typeof value === 'string' && value.trim()).map((value: string) => value.trim()) : []
