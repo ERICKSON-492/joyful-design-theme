@@ -78,6 +78,12 @@ async function r2UploadUrl(input: any) {
   const signed = await aws.sign(endpoint, { method: 'PUT', headers: { 'Content-Type': contentType, 'Cache-Control': 'public, max-age=31536000, immutable' }, aws: { signQuery: true } })
   return { uploadUrl: signed.url, key, publicUrl: `${publicBase}/${key.split('/').map(encodeURIComponent).join('/')}` }
 }
+async function r2UploadFile(file: File) {
+  const upload = await r2UploadUrl({ filename: file.name, contentType: file.type, size: file.size })
+  const put = await fetch(upload.uploadUrl, { method: 'PUT', headers: { 'Content-Type': file.type, 'Cache-Control': 'public, max-age=31536000, immutable' }, body: await file.arrayBuffer() })
+  if (!put.ok) throw new Error(`Cloudflare R2 upload failed (${put.status})`)
+  return { key: upload.key, publicUrl: upload.publicUrl }
+}
 async function storefrontSummary() {
   const [products, orders, custom] = await Promise.all([
     db.from('products').select('id,name,category,stock,is_active').order('name').limit(1000),
@@ -154,6 +160,7 @@ async function procedure(name: string, input: any, req: Request) {
     return { orderId: String(order.data.id), productName: product.name, quantity, totalAmount, remainingStock: nextStock, status: order.data.status }
   }
   if (name === 'books.catalogueUpload') return r2UploadUrl(input)
+  if (name === 'books.catalogueUploadFile') return r2UploadFile(input.file)
   if (name === 'books.createProduct') {
     const images = Array.isArray(input?.images) ? input.images.filter((value: unknown): value is string => typeof value === 'string' && value.trim()).map((value: string) => value.trim()) : []
     if (!String(input?.name || '').trim()) throw new Error('Product name is required')
@@ -224,9 +231,16 @@ Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: headersFor(req) })
   try {
     const url = new URL(req.url)
+    const procedurePath = url.pathname.split('/').pop() || ''
+    if (procedurePath === 'books.catalogueUploadFile' && req.method === 'POST' && (req.headers.get('content-type') || '').toLowerCase().includes('multipart/form-data')) {
+      const form = await req.formData()
+      const file = form.get('file')
+      if (!(file instanceof File)) throw new Error('Choose an image file to upload')
+      const value = await procedure(procedurePath, { file }, req)
+      return response([{ result: { data: { json: value } } }], req)
+    }
     const rawInput = url.searchParams.get('input')
     const parsed = rawInput ? JSON.parse(rawInput) : await req.json().catch(() => ({}))
-    const procedurePath = url.pathname.split('/').pop() || ''
     const procedurePaths = procedurePath.split(',')
     const calls = Array.isArray(parsed)
       ? parsed

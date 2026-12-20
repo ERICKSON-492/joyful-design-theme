@@ -228,46 +228,25 @@ export default function Catalogue() {
         throw new Error(
           "Your admin session is not ready. Sign in again and retry."
         );
+      const formData = new FormData();
+      formData.append("file", file, file.name);
       const signedResponse = await fetch(
-        `${booksApiPath("trpc")}/books.catalogueUpload`,
+        `${booksApiPath("trpc")}/books.catalogueUploadFile`,
         {
           method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            input: {
-              filename: file.name,
-              contentType: file.type,
-              size: file.size,
-            },
-          }),
+          headers: { authorization: `Bearer ${token}` },
+          body: formData,
         }
       );
       const signedBody = await signedResponse.json();
       const uploadResult = Array.isArray(signedBody) ? signedBody[0] : signedBody;
       const upload = uploadResult?.result?.data?.json;
-      if (!signedResponse.ok || !upload?.uploadUrl)
+      if (!signedResponse.ok || !upload?.publicUrl)
         throw new Error(
           uploadResult?.error?.json?.message ||
             uploadResult?.error?.message ||
             "Could not prepare the R2 upload"
         );
-      const putResponse = await fetch(upload.uploadUrl, {
-        method: "PUT",
-        headers: {
-          "Content-Type": file.type,
-          "Cache-Control": "public, max-age=31536000, immutable",
-        },
-        body: file,
-      });
-      if (!putResponse.ok) {
-        const detail = await putResponse.text().catch(() => "");
-        throw new Error(
-          `Cloudflare R2 upload failed (${putResponse.status})${detail ? `: ${detail.slice(0, 160)}` : ""}`
-        );
-      }
       setForm(current =>
         current
           ? {
