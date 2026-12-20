@@ -115,7 +115,7 @@ async function syncStoreProductsToInventory() {
 async function procedure(name: string, input: any, req: Request) {
   if (name === 'auth.me') return await booksUser(req)
   if (name === 'auth.logout') return { success: true }
-  if (name === 'books.customerCatalogue') {
+  if (name === 'books.customerCatalogue' || name === 'catalogue.getShared') {
     const token = await catalogueToken()
     if (!token || input?.token !== token) throw new Error('Invalid catalogue share link')
     return { configured: true, connected: true, error: null, products: await storefrontProducts() }
