@@ -53,6 +53,7 @@ type Product = {
   price: number;
   salePrice: number | null;
   stock: number;
+  minimumOrderQuantity: number;
   active: boolean;
   preorder: boolean;
   images: string[];
@@ -65,6 +66,7 @@ type Form = {
   price: string;
   salePrice: string;
   stock: string;
+  minimumOrderQuantity: string;
   active: boolean;
   preorder: boolean;
   images: string;
@@ -77,6 +79,7 @@ const formFrom = (product: Product): Form => ({
   price: String(product.price),
   salePrice: product.salePrice == null ? "" : String(product.salePrice),
   stock: String(product.stock),
+  minimumOrderQuantity: String(product.minimumOrderQuantity || 1),
   active: product.active,
   preorder: product.preorder,
   images: product.images.join("\n"),
@@ -211,6 +214,7 @@ export default function Catalogue() {
       price: "0",
       salePrice: "",
       stock: "0",
+      minimumOrderQuantity: "1",
       active: true,
       preorder: false,
       images: "",
@@ -242,10 +246,13 @@ export default function Catalogue() {
         }
       );
       const signedBody = await signedResponse.json();
-      const upload = signedBody?.result?.data?.json;
+      const uploadResult = Array.isArray(signedBody) ? signedBody[0] : signedBody;
+      const upload = uploadResult?.result?.data?.json;
       if (!signedResponse.ok || !upload?.uploadUrl)
         throw new Error(
-          signedBody?.error?.message || "Could not prepare the R2 upload"
+          uploadResult?.error?.json?.message ||
+            uploadResult?.error?.message ||
+            "Could not prepare the R2 upload"
         );
       const putResponse = await fetch(upload.uploadUrl, {
         method: "PUT",
@@ -255,7 +262,12 @@ export default function Catalogue() {
         },
         body: file,
       });
-      if (!putResponse.ok) throw new Error("Cloudflare R2 upload failed");
+      if (!putResponse.ok) {
+        const detail = await putResponse.text().catch(() => "");
+        throw new Error(
+          `Cloudflare R2 upload failed (${putResponse.status})${detail ? `: ${detail.slice(0, 160)}` : ""}`
+        );
+      }
       setForm(current =>
         current
           ? {
@@ -285,6 +297,10 @@ export default function Catalogue() {
       price: Number(form.price) || 0,
       salePrice: form.salePrice.trim() ? Number(form.salePrice) : null,
       stock: Number(form.stock) || 0,
+      minimumOrderQuantity: Math.max(
+        1,
+        Math.floor(Number(form.minimumOrderQuantity) || 1)
+      ),
       active: form.active,
       preorder: form.preorder,
       images: form.images
@@ -655,6 +671,21 @@ export default function Catalogue() {
                     required
                   />
                 </label>
+                <label>
+                  Minimum order quantity
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={form.minimumOrderQuantity}
+                    onChange={event =>
+                      field("minimumOrderQuantity", event.target.value)
+                    }
+                    required
+                  />
+                </label>
+              </div>
+              <div className="catalogue-edit-two">
                 <label className="catalogue-check">
                   <input
                     type="checkbox"
