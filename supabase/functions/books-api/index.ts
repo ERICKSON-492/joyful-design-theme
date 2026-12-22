@@ -48,7 +48,7 @@ async function catalogueTokens() {
   return { full, short: full.slice(0, 32) }
 }
 async function storefrontProducts() {
-  const { data, error } = await db.from('products').select('id,name,description,category,subcategory,price,sale_price,stock,minimum_order_quantity,is_active,image_url,image_urls,is_preorder,updated_at').order('category').order('name').limit(5000)
+  const { data, error } = await db.from('books_catalogue_products').select('id,name,description,category,subcategory,price,sale_price,stock,minimum_order_quantity,is_active,image_url,image_urls,is_preorder,updated_at').order('category').order('name').limit(5000)
   if (error) throw error
   return (data || []).map((product: Record<string, unknown>) => {
     const images = Array.isArray(product.image_urls) ? product.image_urls.filter((v): v is string => typeof v === 'string' && v.length > 0) : []
@@ -86,7 +86,7 @@ async function r2UploadFile(file: File) {
 }
 async function storefrontSummary() {
   const [products, orders, custom] = await Promise.all([
-    db.from('products').select('id,name,category,stock,is_active').order('name').limit(1000),
+    db.from('books_catalogue_products').select('id,name,category,stock,is_active').order('name').limit(1000),
     db.from('orders').select('id,phone,customer_name,email,total_amount,status,created_at').order('created_at', { ascending: false }).limit(1000),
     db.from('custom_orders').select('id').limit(1000),
   ])
@@ -113,7 +113,7 @@ async function dashboard(input: { from?: string; to?: string } | undefined) {
   return { revenue, expenses: expenseTotal, materialCost, inventoryValue: (stock.data || []).reduce((s, r) => s + number(r.quantity) * number(r.unit_cost), 0), grossProfit: revenue - materialCost, netProfit: revenue - materialCost - expenseTotal, orderCount: o.data?.length || 0, lowStock: (stock.data || []).filter(r => number(r.quantity) <= number(r.reorder_level)).slice(0, 6), latestSync: null, recentOrders: [] }
 }
 async function syncStoreProductsToInventory() {
-  const { data: products, error } = await db.from('products').select('id,name,stock,price,sale_price,is_active').limit(5000)
+  const { data: products, error } = await db.from('books_catalogue_products').select('id,name,stock,price,sale_price,is_active').limit(5000)
   if (error) throw error
   for (const product of products || []) {
     const externalId = String(product.id)
@@ -140,7 +140,7 @@ async function procedure(name: string, input: any, req: Request) {
     const productId = String(input?.productExternalId || '').trim()
     const quantity = Math.floor(Number(input?.quantity))
     if (!productId || !Number.isFinite(quantity) || quantity < 1) throw new Error('Select a product and enter a valid quantity')
-    const productResult = await db.from('products').select('id,name,price,sale_price,stock').eq('id', productId).single()
+    const productResult = await db.from('books_catalogue_products').select('id,name,price,sale_price,stock').eq('id', productId).single()
     if (productResult.error) throw productResult.error
     const product = productResult.data
     const stock = number(product.stock)
@@ -148,13 +148,13 @@ async function procedure(name: string, input: any, req: Request) {
     const unitPrice = Number.isFinite(Number(input.unitPrice)) && Number(input.unitPrice) >= 0 ? Number(input.unitPrice) : number(product.sale_price ?? product.price)
     const totalAmount = Math.round(unitPrice * quantity * 100) / 100
     const nextStock = stock - quantity
-    const updated = await db.from('products').update({ stock: nextStock, updated_at: new Date().toISOString() }).eq('id', productId).gte('stock', quantity).select('id,stock').single()
+    const updated = await db.from('books_catalogue_products').update({ stock: nextStock, updated_at: new Date().toISOString() }).eq('id', productId).gte('stock', quantity).select('id,stock').single()
     if (updated.error) throw updated.error
     const customerName = String(input.customerName || 'Books direct sale').trim().slice(0, 120) || 'Books direct sale'
     const phone = String(input.phone || 'BOOKS-DIRECT').trim().slice(0, 40) || 'BOOKS-DIRECT'
     const order = await db.from('orders').insert({ phone, customer_name: customerName, email: input.email ? String(input.email).trim().slice(0, 180) : null, total_amount: totalAmount, status: 'paid', items: [{ id: String(product.id), name: product.name, price: unitPrice, quantity }], shipping_address: { source: 'books-direct-sale', note: String(input.note || '').trim().slice(0, 500) }, shipping_method: 'Books direct sale', shipping_cost: 0, stock_decremented: true }).select('id,customer_name,total_amount,status,created_at').single()
     if (order.error) {
-      await db.from('products').update({ stock, updated_at: new Date().toISOString() }).eq('id', productId)
+      await db.from('books_catalogue_products').update({ stock, updated_at: new Date().toISOString() }).eq('id', productId)
       throw order.error
     }
     return { orderId: String(order.data.id), productName: product.name, quantity, totalAmount, remainingStock: nextStock, status: order.data.status }
@@ -164,7 +164,7 @@ async function procedure(name: string, input: any, req: Request) {
   if (name === 'books.createProduct') {
     const images = Array.isArray(input?.images) ? input.images.filter((value: unknown): value is string => typeof value === 'string' && value.trim()).map((value: string) => value.trim()) : []
     if (!String(input?.name || '').trim()) throw new Error('Product name is required')
-    const { data, error } = await db.from('products').insert({ name: String(input.name).trim(), description: input.description ? String(input.description).trim() : null, category: input.category ? String(input.category).trim() : null, subcategory: input.subcategory ? String(input.subcategory).trim() : null, price: number(input.price), sale_price: input.salePrice === null || input.salePrice === '' ? null : number(input.salePrice), stock: number(input.stock), minimum_order_quantity: Math.max(1, Math.floor(number(input.minimumOrderQuantity) || 1)), is_active: input.active !== false, is_preorder: input.preorder === true, image_url: images[0] || null, image_urls: images }).select('id,name,description,category,subcategory,price,sale_price,stock,minimum_order_quantity,is_active,image_url,image_urls,is_preorder,updated_at').single()
+    const { data, error } = await db.from('books_catalogue_products').insert({ name: String(input.name).trim(), description: input.description ? String(input.description).trim() : null, category: input.category ? String(input.category).trim() : null, subcategory: input.subcategory ? String(input.subcategory).trim() : null, price: number(input.price), sale_price: input.salePrice === null || input.salePrice === '' ? null : number(input.salePrice), stock: number(input.stock), minimum_order_quantity: Math.max(1, Math.floor(number(input.minimumOrderQuantity) || 1)), is_active: input.active !== false, is_preorder: input.preorder === true, image_url: images[0] || null, image_urls: images }).select('id,name,description,category,subcategory,price,sale_price,stock,minimum_order_quantity,is_active,image_url,image_urls,is_preorder,updated_at').single()
     if (error) throw error
     return { externalId: String(data.id), name: data.name, description: data.description, category: data.category, subcategory: data.subcategory, price: number(data.price), salePrice: data.sale_price == null ? null : number(data.sale_price), stock: number(data.stock), minimumOrderQuantity: Math.max(1, Math.floor(number(data.minimum_order_quantity) || 1)), active: data.is_active !== false, preorder: Boolean(data.is_preorder), images: Array.isArray(data.image_urls) ? data.image_urls : data.image_url ? [data.image_url] : [], updatedAt: data.updated_at }
   }
@@ -172,14 +172,14 @@ async function procedure(name: string, input: any, req: Request) {
     const images = Array.isArray(input?.images) ? input.images.filter((value: unknown): value is string => typeof value === 'string' && value.trim().length > 0).map((value: string) => value.trim()) : []
     if (!input?.externalId || !String(input.name || '').trim()) throw new Error('Product ID and name are required')
     const update = { name: String(input.name).trim(), description: input.description ? String(input.description).trim() : null, category: input.category ? String(input.category).trim() : null, subcategory: input.subcategory ? String(input.subcategory).trim() : null, price: number(input.price), sale_price: input.salePrice === null || input.salePrice === '' ? null : number(input.salePrice), stock: number(input.stock), minimum_order_quantity: Math.max(1, Math.floor(number(input.minimumOrderQuantity) || 1)), is_active: input.active !== false, is_preorder: input.preorder === true, image_url: images[0] || null, image_urls: images, updated_at: new Date().toISOString() }
-    const { data, error } = await db.from('products').update(update).eq('id', input.externalId).select('id,name,description,category,subcategory,price,sale_price,stock,minimum_order_quantity,is_active,image_url,image_urls,is_preorder,updated_at').single()
+    const { data, error } = await db.from('books_catalogue_products').update(update).eq('id', input.externalId).select('id,name,description,category,subcategory,price,sale_price,stock,minimum_order_quantity,is_active,image_url,image_urls,is_preorder,updated_at').single()
     if (error) throw error
     return { externalId: String(data.id), name: data.name, description: data.description, category: data.category, subcategory: data.subcategory, price: number(data.price), salePrice: data.sale_price == null ? null : number(data.sale_price), stock: number(data.stock), minimumOrderQuantity: Math.max(1, Math.floor(number(data.minimum_order_quantity) || 1)), active: data.is_active !== false, preorder: Boolean(data.is_preorder), images: Array.isArray(data.image_urls) ? data.image_urls : data.image_url ? [data.image_url] : [], updatedAt: data.updated_at }
   }
   if (name === 'books.deleteProduct') {
     const externalId = String(input?.externalId || '').trim()
     if (!externalId) throw new Error('Product ID is required')
-    const { error } = await db.from('products').delete().eq('id', externalId)
+    const { error } = await db.from('books_catalogue_products').delete().eq('id', externalId)
     if (error) throw new Error(`Could not delete product: ${error.message}`)
     return { externalId, deleted: true }
   }
@@ -216,7 +216,7 @@ async function procedure(name: string, input: any, req: Request) {
     return { ...row, materialId: row.material_id, productExternalId: row.product_external_id, unitCost: row.unit_cost, reorderLevel: row.reorder_level }
   }
   if (name === 'books.inventory') {
-    const productResult = await db.from('products').select('id,name,stock,price,sale_price,is_active').limit(5000)
+    const productResult = await db.from('books_catalogue_products').select('id,name,stock,price,sale_price,is_active').limit(5000)
     if (productResult.error) throw productResult.error
     try { await syncStoreProductsToInventory() } catch (error) { console.error('Books product inventory sync warning', error) }
     const inventoryResult = await db.from('books_inventory_items').select('*').order('kind').order('name')
