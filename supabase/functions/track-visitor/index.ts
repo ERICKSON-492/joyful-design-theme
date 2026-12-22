@@ -12,13 +12,43 @@ const text = (value: unknown, max = 300) => {
 }
 const validSession = (value: unknown) => /^[a-zA-Z0-9_-]{16,128}$/.test(String(value || ''))
 const windows = new Map<string, { started: number; count: number }>()
+const geoCache = new Map<string, { country: string | null; region: string | null; city: string | null }>()
+
+async function lookupGeo(ip: string) {
+  if (!ip || ip === 'anonymous') return { country: null, region: null, city: null }
+  const cached = geoCache.get(ip)
+  if (cached) return cached
+  const fallback = { country: null, region: null, city: null }
+  try {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 1800)
+    const result = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, { signal: controller.signal })
+    clearTimeout(timer)
+    if (result.ok) {
+      const data = await result.json()
+      if (data.success !== false) {
+        const geo = {
+          country: text(data.country, 80),
+          region: text(data.region, 120),
+          city: text(data.city, 120),
+        }
+        geoCache.set(ip, geo)
+        return geo
+      }
+    }
+  } catch {
+    // Geolocation is best-effort; analytics must still record the visit.
+  }
+  geoCache.set(ip, fallback)
+  return fallback
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders })
   if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405, headers: corsHeaders })
   const body = await req.json().catch(() => null)
   if (!body || !validSession(body.sessionKey)) return new Response(JSON.stringify({ error: 'Invalid session key' }), { status: 400, headers: corsHeaders })
-  const ipKey = req.headers.get('cf-connecting-ip') || 'anonymous'
+  const ipKey = req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'anonymous'
   const now = Date.now()
   const window = windows.get(ipKey)
   if (!window || now - window.started >= 60000) windows.set(ipKey, { started: now, count: 1 })
@@ -56,12 +86,17 @@ Deno.serve(async (req) => {
     return new Response(null, { status: 204, headers: corsHeaders })
   }
 
-  const countryCode = text(req.headers.get('cf-ipcountry') || req.headers.get('x-country'), 80)
-  const { error: sessionError } = await db.from('visitor_sessions').upsert({
-    session_key: sessionKey,
-    country: countryCode,
+  const headerGeo = {
+    country: text(req.headers.get('cf-ipcountry') || req.headers.get('x-country'), 80),
     region: text(req.headers.get('cf-region'), 120),
     city: text(req.headers.get('cf-ipcity'), 120),
+  }
+  const geo = headerGeo.country ? headerGeo : await lookupGeo(ipKey)
+  const { error: sessionError } = await db.from('visitor_sessions').upsert({
+    session_key: sessionKey,
+    country: geo.country,
+    region: geo.region,
+    city: geo.city,
     landing_page: text(body.landingPage, 300) || path,
     referrer: text(body.referrer, 500),
     device_type: ['mobile', 'tablet', 'desktop'].includes(body.deviceType) ? body.deviceType : 'unknown',
