@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { RefreshCw, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { apiUrl } from '@/lib/apiBase'
-import { supabase } from '@/integrations/supabase/client'
+import { invokeFunction } from '@/lib/functions'
 
 interface LoginEvent {
   id: string
@@ -51,11 +50,7 @@ export default function AdminLogins() {
     setLoading(true)
     setError(null)
     try {
-      const { data: sessionData } = await supabase.auth.getSession()
-      const headers: HeadersInit = sessionData.session?.access_token ? { authorization: `Bearer ${sessionData.session.access_token}` } : {}
-      const res = await fetch(apiUrl('/api/admin/logins'), { credentials: 'include', headers })
-      const payload = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(payload.error || 'Could not load logins')
+      const payload = await invokeFunction<{ events?: LoginEvent[]; sessions?: ActiveSession[] }>('admin-logins', {})
       setEvents(payload.events || [])
       setSessions(payload.sessions || [])
     } catch (e) {

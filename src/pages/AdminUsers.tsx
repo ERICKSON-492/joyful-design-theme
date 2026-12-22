@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Archive, Mail, Phone, RotateCcw, Search, Trash2, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { apiUrl } from '@/lib/apiBase'
-import { supabase } from '@/integrations/supabase/client'
+import { invokeFunction } from '@/lib/functions'
 
 interface Customer {
   user_id: string
@@ -25,22 +24,11 @@ export default function AdminUsers() {
   const [view, setView] = useState<CustomerView>('active')
   const [busyId, setBusyId] = useState<string | null>(null)
 
-  const adminRequest = useCallback(async (path: string, init: RequestInit = {}) => {
-    const { data } = await supabase.auth.getSession()
-    const headers = new Headers(init.headers)
-    headers.set('content-type', 'application/json')
-    if (data.session?.access_token) headers.set('authorization', `Bearer ${data.session.access_token}`)
-    const response = await fetch(apiUrl(path), { ...init, credentials: 'include', headers })
-    const payload = await response.json().catch(() => ({}))
-    if (!response.ok) throw new Error(payload.error || 'Request failed')
-    return payload
-  }, [])
-
   const loadCustomers = useCallback(async () => {
     setLoading(true)
     setLoadError(null)
     try {
-      const result = await adminRequest('/api/admin/customers') as { customers: Customer[] }
+      const result = await invokeFunction<{ customers: Customer[] }>('admin-customers', { action: 'list' })
       setCustomers(result.customers || [])
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not load customers'
@@ -48,7 +36,7 @@ export default function AdminUsers() {
     } finally {
       setLoading(false)
     }
-  }, [adminRequest])
+  }, [])
 
   useEffect(() => { void loadCustomers() }, [loadCustomers])
 
@@ -74,7 +62,7 @@ export default function AdminUsers() {
 
     setBusyId(customer.user_id)
     try {
-      await adminRequest(`/api/admin/customers/${encodeURIComponent(customer.user_id)}`, { method: 'PATCH', body: JSON.stringify({ action }) })
+      await invokeFunction('admin-customers', { action, id: customer.user_id })
       setCustomers(prev => prev.map(item => item.user_id === customer.user_id ? { ...item, is_active: !archived } : item))
       toast.success(archived ? 'Customer account archived' : 'Customer account restored')
     } catch (error) {
@@ -94,7 +82,7 @@ export default function AdminUsers() {
 
     setBusyId(customer.user_id)
     try {
-      await adminRequest(`/api/admin/customers/${encodeURIComponent(customer.user_id)}`, { method: 'DELETE' })
+      await invokeFunction('admin-customers', { action: 'delete', id: customer.user_id })
       setCustomers(prev => prev.filter(item => item.user_id !== customer.user_id))
       toast.success('Customer account removed and linked personal details anonymized')
     } catch (error) {
