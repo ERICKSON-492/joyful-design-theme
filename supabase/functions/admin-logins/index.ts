@@ -17,7 +17,8 @@ Deno.serve(async (req) => {
   if (!serviceKey || !supabaseUrl || !token) return response({ error: 'Authentication required' }, 401)
 
   const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } })
-  const { data: caller, error: callerError } = await db.auth.getUser(token)
+  const { data: callerData, error: callerError } = await db.auth.getUser(token)
+  const caller = callerData?.user
   if (callerError || !caller) return response({ error: 'Authentication required' }, 401)
   const isAdmin = caller.app_metadata?.role === 'admin' || (await db.from('admin_users').select('id').eq('user_id', caller.id).maybeSingle()).data
   if (!isAdmin) return response({ error: 'Admin access required' }, 403)
