@@ -51,27 +51,10 @@ const SUPABASE_KEY =
       return m ? m[1] : null;
     } catch { return null; }
   })();
-const API_BASE =
-  process.env.VITE_API_BASE_URL ||
-  (() => {
-    try {
-      const env = readFileSync(resolve(".env"), "utf8");
-      const m = env.match(/VITE_API_BASE_URL\s*=\s*"?([^"\n]+)"?/);
-      return m ? m[1].replace(/\/+$/, "") : "https://joyful-design-theme.onrender.com";
-    } catch { return "https://joyful-design-theme.onrender.com"; }
-  })();
-
 async function fetchProducts() {
-  try {
-    const neonRes = await fetch(`${API_BASE}/api/products?limit=500`);
-    if (neonRes.ok) return await neonRes.json();
-    console.warn(`[prerender] Neon products fetch failed: ${neonRes.status}; trying legacy source`);
-  } catch (err) {
-    console.warn("[prerender] Neon products fetch error:", err.message);
-  }
   if (!SUPABASE_URL || !SUPABASE_KEY) return [];
   try {
-    const url = `${SUPABASE_URL}/rest/v1/products?select=id,name,description,price,sale_price,price_min,price_max,image_url,category,stock,is_preorder&is_active=eq.true&order=created_at.desc&limit=500`;
+    const url = `${SUPABASE_URL}/rest/v1/products?select=id,name,description,price,sale_price,sale_starts_at,sale_ends_at,price_min,price_max,image_url,category,subcategory,stock,is_preorder,preorder_label,created_at,updated_at&is_active=eq.true&order=created_at.desc&limit=500`;
     const res = await fetch(url, {
       headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
     });
@@ -87,12 +70,12 @@ async function fetchProducts() {
 }
 
 async function fetchApprovedReviews() {
+  if (!SUPABASE_URL || !SUPABASE_KEY) return [];
   try {
-    const url = new URL(`${API_BASE.replace(/\/+$/, "")}/api/db/product_reviews`);
-    url.searchParams.set("select", "product_id,customer_name,rating,title,comment,created_at");
-    url.searchParams.set("status", "eq.approved");
-    url.searchParams.set("limit", "2000");
-    const res = await fetch(url);
+    const url = `${SUPABASE_URL}/rest/v1/product_reviews?select=product_id,customer_name,rating,title,comment,created_at&status=eq.approved&order=created_at.desc&limit=2000`;
+    const res = await fetch(url, {
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
+    });
     if (!res.ok) {
       console.warn(`[prerender] approved reviews fetch failed: ${res.status}`);
       return [];
