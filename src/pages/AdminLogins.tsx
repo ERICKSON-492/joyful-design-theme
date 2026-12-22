@@ -10,6 +10,9 @@ interface LoginEvent {
   display_name: string | null
   role: string | null
   ip_address: string | null
+  country: string | null
+  region: string | null
+  city: string | null
   user_agent: string | null
   created_at: string
 }
@@ -66,7 +69,7 @@ export default function AdminLogins() {
     const q = search.trim().toLowerCase()
     return events.filter(e =>
       (filter === 'all' || e.event === filter) &&
-      (!q || (e.email || '').toLowerCase().includes(q) || (e.ip_address || '').includes(q)),
+      (!q || (e.email || '').toLowerCase().includes(q) || (e.ip_address || '').includes(q) || [e.country, e.region, e.city].some(value => (value || '').toLowerCase().includes(q))),
     )
   }, [events, search, filter])
 
@@ -79,7 +82,7 @@ export default function AdminLogins() {
         </Button>
       </div>
       <p className="text-xs text-muted-foreground mb-6 max-w-3xl">
-        Every sign-in, new account and failed attempt from now on is recorded here with time, device and IP address. Showing the latest 300.
+        Every sign-in, new account and failed attempt is recorded here with time, device and best-effort location. Showing the latest 300.
       </p>
 
       {error && (
@@ -136,10 +139,10 @@ export default function AdminLogins() {
       <div className="bg-card border border-border rounded-lg overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-left text-xs text-muted-foreground border-b border-border">
-            <tr><th className="p-3">When</th><th className="p-3">Account</th><th className="p-3">Event</th><th className="p-3">Device</th><th className="p-3">IP</th></tr>
+            <tr><th className="p-3">When</th><th className="p-3">Account</th><th className="p-3">Event</th><th className="p-3">Device</th><th className="p-3">Location</th><th className="p-3">IP</th></tr>
           </thead>
           <tbody>
-            {!loading && visible.length === 0 && <tr><td colSpan={5} className="p-4 text-center text-muted-foreground">No logins recorded yet</td></tr>}
+            {!loading && visible.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-muted-foreground">No logins recorded yet</td></tr>}
             {visible.map(e => (
               <tr key={e.id} className="border-b border-border last:border-0">
                 <td className="p-3 whitespace-nowrap">{new Date(e.created_at).toLocaleString()}</td>
@@ -153,6 +156,10 @@ export default function AdminLogins() {
                   </span>
                 </td>
                 <td className="p-3">{deviceLabel(e.user_agent)}</td>
+                <td className="p-3">
+                  <div className="text-foreground">{e.country || 'Unknown'}</div>
+                  {(e.region || e.city) && <div className="text-xs text-muted-foreground">{[e.city, e.region].filter(Boolean).join(', ')}</div>}
+                </td>
                 <td className="p-3">{e.ip_address || '-'}</td>
               </tr>
             ))}

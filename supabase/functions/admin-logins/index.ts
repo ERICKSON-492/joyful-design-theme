@@ -23,7 +23,7 @@ Deno.serve(async (req) => {
   const isAdmin = caller.app_metadata?.role === 'admin' || (await db.from('admin_users').select('id').eq('user_id', caller.id).maybeSingle()).data
   if (!isAdmin) return response({ error: 'Admin access required' }, 403)
 
-  const { data, error } = await db.from('auth_login_events').select('id,event,email,user_id,ip_address,user_agent,created_at').order('created_at', { ascending: false }).limit(300)
+  const { data, error } = await db.from('auth_login_events').select('id,event,email,user_id,ip_address,country,region,city,user_agent,created_at').order('created_at', { ascending: false }).limit(300)
   if (error) return response({ error: error.message }, 500)
   const events = data || []
   const userIds = [...new Set(events.map(row => row.user_id).filter(Boolean))]
