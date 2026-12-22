@@ -41,20 +41,22 @@ export const getCurrentUser = () => {
 
 const clearCurrentUserCache = () => { currentUserRequest = null }
 
-const recordAuthEvent = (event: 'login' | 'signup' | 'login_failed', details: Record<string, unknown> = {}) => {
-  void supabase.functions.invoke('auth-events', { body: { event, ...details } }).catch(error => {
+const recordAuthEvent = async (event: 'login' | 'signup' | 'login_failed', details: Record<string, unknown> = {}) => {
+  try {
+    await supabase.functions.invoke('auth-events', { body: { event, ...details } })
+  } catch (error) {
     console.warn('[Auth] Event recording skipped:', error instanceof Error ? error.message : error)
-  })
+  }
 }
 
 export const login = async (email: string, password: string) => {
   const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })
   if (error) {
-    recordAuthEvent('login_failed', { email: email.trim().toLowerCase() })
+    await recordAuthEvent('login_failed', { email: email.trim().toLowerCase() })
     throw error
   }
   clearCurrentUserCache()
-  recordAuthEvent('login')
+  await recordAuthEvent('login')
   return { user: data.user ? mapUser(data.user) : null }
 }
 
@@ -73,7 +75,7 @@ export const signup = async (email: string, password: string, displayName: strin
       display_name: displayName.trim(),
     }, { onConflict: 'user_id' })
     if (profileError) console.warn('[Auth] Profile sync skipped:', profileError.message)
-    if (data.session) recordAuthEvent('signup')
+    if (data.session) await recordAuthEvent('signup')
   }
 
   clearCurrentUserCache()
