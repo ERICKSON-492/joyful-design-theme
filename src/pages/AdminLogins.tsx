@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { RefreshCw, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { invokeFunction } from '@/lib/functions'
+import { ComposableMap, Geographies, Geography } from 'react-simple-maps'
 
 interface LoginEvent {
   id: string
@@ -39,6 +40,64 @@ function deviceLabel(ua: string | null) {
   const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad|iOS/i.test(ua) ? 'iOS' : /Windows/i.test(ua) ? 'Windows' : /Mac OS/i.test(ua) ? 'Mac' : /Linux/i.test(ua) ? 'Linux' : 'Other'
   const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Browser'
   return `${browser} on ${os}`
+}
+
+function LoginWorldMap({ events }: { events: LoginEvent[] }) {
+  const [hovered, setHovered] = useState<string | null>(null)
+  const counts = useMemo(() => {
+    const result = new Map<string, number>()
+    for (const event of events) {
+      if (event.country) result.set(event.country, (result.get(event.country) || 0) + 1)
+    }
+    return result
+  }, [events])
+  const max = Math.max(1, ...counts.values())
+  const hoveredCount = hovered ? counts.get(hovered) || 0 : 0
+
+  return (
+    <section className="bg-card border border-border rounded-lg p-4 md:p-5 mb-8">
+      <div className="flex items-start justify-between gap-4 mb-2">
+        <div>
+          <h2 className="font-semibold text-foreground">Login locations</h2>
+          <p className="text-xs text-muted-foreground mt-1">Hover over a country to see its recorded sign-ins.</p>
+        </div>
+        <div className="text-right text-xs text-muted-foreground whitespace-nowrap">
+          {counts.size ? `${counts.size} countries · ${[...counts.values()].reduce((sum, value) => sum + value, 0)} logins` : 'No locations yet'}
+        </div>
+      </div>
+      <div className="relative rounded-lg bg-muted/30 overflow-hidden">
+        <ComposableMap projectionConfig={{ scale: 145 }} width={800} height={390} className="w-full h-auto">
+          <Geographies geography="/maps/countries-110m.json">
+            {({ geographies }) => geographies.map(geo => {
+              const name = String(geo.properties?.name || 'Unknown')
+              const count = counts.get(name) || 0
+              const intensity = count ? 0.25 + (count / max) * 0.7 : 0
+              return (
+                <Geography
+                  key={geo.rsmKey}
+                  geography={geo}
+                  onMouseEnter={() => setHovered(name)}
+                  onMouseLeave={() => setHovered(null)}
+                  style={{
+                    default: { fill: count ? `hsl(var(--primary) / ${intensity})` : 'hsl(var(--muted))', outline: 'none', stroke: 'hsl(var(--border))', strokeWidth: 0.35 },
+                    hover: { fill: 'hsl(var(--primary))', outline: 'none', stroke: 'hsl(var(--foreground))', strokeWidth: 0.7 },
+                    pressed: { fill: 'hsl(var(--primary))', outline: 'none' },
+                  }}
+                />
+              )
+            })}
+          </Geographies>
+        </ComposableMap>
+        {hovered && (
+          <div className="absolute left-3 bottom-3 rounded-md border border-border bg-card/95 px-3 py-2 text-xs shadow-sm">
+            <span className="font-semibold text-foreground">{hovered}</span>
+            <span className="text-muted-foreground"> · {hoveredCount} {hoveredCount === 1 ? 'login' : 'logins'}</span>
+          </div>
+        )}
+      </div>
+      {!counts.size && <p className="text-xs text-muted-foreground mt-2">Location data will appear after the first login recorded with the new location tracking.</p>}
+    </section>
+  )
 }
 
 export default function AdminLogins() {
@@ -88,6 +147,8 @@ export default function AdminLogins() {
       {error && (
         <div className="bg-destructive/10 border border-destructive/30 text-destructive rounded-lg p-4 mb-6 text-sm">{error}</div>
       )}
+
+      <LoginWorldMap events={events} />
 
       <h2 className="font-semibold text-foreground mb-2">Signed in now ({sessions.length})</h2>
       <div className="bg-card border border-border rounded-lg overflow-x-auto mb-8">
